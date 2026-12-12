@@ -1,4 +1,13 @@
-# SCADA-BioAuth — Authentification biométrique faciale pour un SCADA de station d'eau
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="SCADA-BioAuth" width="380">
+  </picture>
+</p>
+
+<p align="center"><b>Authentification biométrique faciale pour un SCADA de station d'eau</b></p>
+
+---
 
 > Projet final — Module *Confiance numérique et accès biométrique* — ENSET Mohammedia
 > Cas d'usage : **authentification adaptative des opérateurs avant toute commande sensible sur le SCADA d'une station de traitement d'eau potable.**

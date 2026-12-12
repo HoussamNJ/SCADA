@@ -17,8 +17,10 @@ h3 { font-size: 14px; margin: 12px 0 6px; }
 
 header.top { display: flex; align-items: center; gap: 18px; padding: 10px 20px; background: var(--panel);
   border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
-header.top .brand { font-weight: 700; letter-spacing: .02em; }
-header.top .brand span { color: var(--accent); }
+header.top .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: .02em;
+  color: var(--text); text-decoration: none; }
+header.top .brand img { display: block; }
+.accent { color: var(--accent); font-weight: 600; }
 header.top nav { display: flex; gap: 4px; flex: 1; }
 header.top nav a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 6px; }
 header.top nav a.active, header.top nav a:hover { color: var(--text); background: var(--panel2); }
@@ -70,7 +72,9 @@ tr:hover td { background: var(--panel2); }
 /* login */
 .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
 .login-card { width: 380px; }
-.login-card .logo { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+.login-card .logo { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 700;
+  letter-spacing: .02em; margin-bottom: 8px; }
+.login-card .logo img { display: block; }
 
 /* HMI synoptic */
 .synoptic { display: flex; gap: 6px; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }

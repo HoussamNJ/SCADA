@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 72" role="img" aria-label="SCADA-BioAuth">
+  <g transform="translate(4 4)">
+  <defs>
+    <mask id="cut">
+      <rect width="64" height="64" fill="#fff"/>
+      <rect x="0" y="35" width="64" height="3.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="none" stroke="#3b8eea" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 19V11a5 5 0 0 1 5-5h8M45 6h8a5 5 0 0 1 5 5v8M58 45v8a5 5 0 0 1-5 5h-8M19 58h-8a5 5 0 0 1-5-5v-8"/>
+  </g>
+  <path mask="url(#cut)" fill="#3b8eea" d="M32 13c4.6 6.9 12 15.4 12 24.3a12 12 0 0 1-24 0C20 28.4 27.4 19.9 32 13z"/>
+  <path stroke="#3b8eea" stroke-width="3.5" d="M13 36.75h4.5M46.5 36.75H51"/>
+  </g>
+  <text x="84" y="47" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="0.5" fill="#1f2328">SCADA<tspan fill="#3b8eea" font-weight="600">·BioAuth</tspan></text>
+</svg>
