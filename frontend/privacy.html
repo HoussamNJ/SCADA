@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCADA-BioAuth · Mes données</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="stack">
+    <div id="security" class="grid g2 hidden">
+      <div class="card stack">
+        <h2>Changer de mot de passe</h2>
+        <div id="pwd-banner" class="alert warn small hidden">Vous devez changer le mot de passe initial.</div>
+        <form id="pwd" class="stack">
+          <div><label>Mot de passe actuel</label><input name="current" type="password" required></div>
+          <div><label>Nouveau mot de passe (12+ caractères, 3 classes)</label><input name="new" type="password" required></div>
+          <button class="primary">Mettre à jour</button><div id="pwd-msg" class="hidden"></div>
+        </form>
+      </div>
+      <div class="card stack">
+        <h2>Authentificateur TOTP (second facteur)</h2>
+        <div class="small muted">Obligatoire, en plus du visage, pour les commandes CRITICAL. Sert aussi de méthode alternative (LOW), de mode dégradé (HIGH, visage impossible) et à la connexion des rôles d'administration.</div>
+        <div id="totp-state" class="small"></div>
+        <button id="totp-begin">Configurer / renouveler</button>
+        <div id="totp-setup" class="stack hidden">
+          <div class="qr" id="qr"></div><div class="small mono" id="secret"></div>
+          <div class="row"><input id="totp-code" maxlength="6" placeholder="Code affiché par l'application"><button id="totp-confirm" class="primary">Confirmer</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="card stack">
+      <h1>Note d'information — traitement de données biométriques</h1>
+      <div id="notice" class="stack small"></div>
+    </div>
+    <div id="mydata" class="card stack hidden">
+      <h2>Mes données (droit d'accès)</h2>
+      <div id="mine" class="small"></div>
+    </div>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/privacy.js"></script>
+</body>
+</html>

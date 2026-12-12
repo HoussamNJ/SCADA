@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCADA-BioAuth · Audit</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="stack">
+    <h1>Journal d'audit (chaîné, infalsifiable)</h1>
+    <div class="grid g2">
+      <div class="card stack">
+        <h2>Intégrité de la chaîne</h2>
+        <div class="small muted">Chaque évènement contient le HMAC-SHA256 du précédent. Toute modification, suppression ou insertion est détectée.</div>
+        <div class="row"><button id="verify" class="primary">Vérifier la chaîne</button><span id="verify-out"></span></div>
+      </div>
+      <div class="card"><h2>Statistiques</h2><div id="stats" class="small"></div></div>
+    </div>
+    <div class="card stack">
+      <div class="row">
+        <div><label>Catégorie</label><select id="f-cat"><option value="">Toutes</option><option>AUTH</option><option>BIO</option><option>SCADA</option><option>ADMIN</option><option>SECURITY</option><option>PRIVACY</option><option>ACCESS</option><option>AUDIT</option></select></div>
+        <div><label>Résultat</label><select id="f-out"><option value="">Tous</option><option value="success">succès</option><option value="failure">échec</option><option value="denied">refusé</option><option value="info">info</option></select></div>
+        <div><label>&nbsp;</label><button id="refresh">Filtrer</button></div>
+        <div><label>&nbsp;</label><button id="export">Exporter JSON</button></div>
+      </div>
+      <table><thead><tr><th>#</th><th>Horodatage (UTC)</th><th>Catégorie</th><th>Évènement</th><th>Résultat</th><th>Acteur</th><th>Cible</th><th>Détails</th><th>Hash</th></tr></thead><tbody id="events"></tbody></table>
+    </div>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/audit.js"></script>
+</body>
+</html>

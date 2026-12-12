@@ -1,0 +1,19 @@
+# secrets & runtime data (keys, databases, PKI private keys)
+.env
+data/*
+!data/.gitkeep
+# models are downloaded by scripts/download_models.py (SHA-256 pinned)
+models/
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+# eval scores (regenerable)
+docs/evaluation/scores.npz
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

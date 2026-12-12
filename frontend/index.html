@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCADA-BioAuth · Connexion</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="card login-card stack">
+      <div>
+        <div class="logo">SCADA<span class="muted">·</span>BioAuth</div>
+        <div class="muted small">Station de traitement d'eau potable — accès salle de contrôle</div>
+      </div>
+      <div id="msg" class="hidden"></div>
+      <form id="login-form" class="stack" autocomplete="off">
+        <div><label for="username">Identifiant</label><input id="username" required autofocus maxlength="40"></div>
+        <div><label for="password">Mot de passe</label><input id="password" type="password" required maxlength="128"></div>
+        <div id="otp-row" class="hidden"><label for="otp">Code TOTP (rôles d'administration)</label><input id="otp" inputmode="numeric" maxlength="6"></div>
+        <button class="primary" type="submit">Se connecter</button>
+      </form>
+      <p class="muted small">La connexion par mot de passe donne un accès en <b>consultation</b> (niveau READ).
+        Toute commande agissant sur le procédé exige une authentification biométrique proportionnée au risque.</p>
+      <p class="small"><a href="privacy.html?public=1">Note d'information — protection des données (loi 09-08)</a></p>
+    </div>
+  </div>
+  <script src="js/common.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>

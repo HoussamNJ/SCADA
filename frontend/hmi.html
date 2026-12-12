@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCADA-BioAuth · Supervision</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="stack">
+    <div class="row between">
+      <div><h1>Supervision — Station de traitement</h1><div class="muted small" id="updated">—</div></div>
+      <div id="ws-status" class="alert small">Vérification du poste…</div>
+    </div>
+    <div class="grid g-hmi">
+      <div class="stack">
+        <div class="card"><h2>Synoptique du procédé</h2><div class="synoptic" id="synoptic"></div></div>
+        <div class="card"><h2>Mesures qualité</h2><div class="kpis" id="kpis"></div></div>
+        <div class="grid g2">
+          <div class="card"><h2>Alarmes actives</h2><ul class="alarms" id="alarms"></ul></div>
+          <div class="card"><h2>Consignes</h2><div id="setpoints" class="small"></div></div>
+        </div>
+        <div class="card"><h2>Dernière commande</h2><div id="last" class="small muted">Aucune</div></div>
+      </div>
+      <div class="card"><h2>Commandes</h2><div id="commands"></div></div>
+    </div>
+  </main>
+  <div id="modal-root"></div>
+  <script src="js/common.js"></script>
+  <script src="js/media.js"></script>
+  <script src="js/workstation.js"></script>
+  <script src="js/stepup.js"></script>
+  <script src="js/hmi.js"></script>
+</body>
+</html>

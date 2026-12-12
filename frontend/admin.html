@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCADA-BioAuth · Identités</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="stack">
+    <h1>Gestion des identités et enrôlement biométrique</h1>
+    <div class="card">
+      <div class="row between"><h2>Utilisateurs</h2><button id="reload" class="sm">Rafraîchir</button></div>
+      <table><thead><tr><th>#</th><th>Identifiant</th><th>Nom</th><th>Rôle</th><th>Statut</th><th>Gabarits</th><th>Habilitation</th><th>Actions</th></tr></thead>
+        <tbody id="users"></tbody></table>
+    </div>
+
+    <div id="enrol" class="card stack hidden"></div>
+
+    <div class="grid g2">
+      <div class="card stack">
+        <h2>Créer une identité</h2>
+        <form id="create" class="stack" autocomplete="off">
+          <div class="grid g2">
+            <div><label>Identifiant</label><input name="username" required pattern="[a-z0-9._\-]{3,40}" placeholder="op.nom"></div>
+            <div><label>Nom affiché</label><input name="display_name" required></div>
+          </div>
+          <div class="grid g2">
+            <div><label>Rôle</label><select name="role" id="role-select"></select></div>
+            <div><label>Durée d'habilitation (jours)</label><input name="clearance_days" type="number" value="365" min="1" max="1825"></div>
+          </div>
+          <div><label>Mot de passe initial (12+ car., 3 classes ; à changer à la 1re connexion)</label><input name="initial_password" type="password" required></div>
+          <button class="primary">Créer</button>
+          <div id="create-msg" class="hidden"></div>
+        </form>
+      </div>
+      <div class="card stack">
+        <h2>Postes de contrôle (authentificateur matériel)</h2>
+        <div id="ws-local" class="small"></div>
+        <div class="row"><input id="ws-name" placeholder="Nom du poste, ex. HMI-SALLE-01"><button id="ws-register" class="primary">Enregistrer ce navigateur</button></div>
+        <table><thead><tr><th>Nom</th><th>Empreinte</th><th>État</th><th></th></tr></thead><tbody id="ws-list"></tbody></table>
+        <h2>Politique de conservation</h2>
+        <div class="row"><button id="retention">Lancer la purge (rétention)</button><span id="retention-out" class="small muted"></span></div>
+      </div>
+    </div>
+  </main>
+  <script src="js/common.js"></script>
+  <script src="js/media.js"></script>
+  <script src="js/workstation.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
