@@ -9,7 +9,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.biometrics import face as face_mod
+from app.biometrics import face as face_mod, fingerprint
 from app.biometrics.face import cosine, face_engine, l2n
 from app.biometrics.samples import b64_to_bytes, decode_image
 from app.config import settings
@@ -63,13 +63,16 @@ def acknowledge_notice(db: Session, actor: Principal, user_id: int) -> User:
     return user
 
 
-def _precheck(user: User) -> None:
+def _precheck(user: User, *, allow_previous_face_notice: bool = False) -> None:
     if not needs_biometrics(user.role):
         raise AppError("Ce rôle n'utilise pas la biométrie (minimisation des données).",
                        code="biometrics_not_needed")
     if user.status in (UserStatus.REVOKED,):
         raise AppError("Compte révoqué : enrôlement impossible.", code="account_disabled")
-    if user.notice_version != settings.PRIVACY_NOTICE_VERSION:
+    accepted_notices = {settings.PRIVACY_NOTICE_VERSION}
+    if allow_previous_face_notice and settings.PRIVACY_NOTICE_VERSION == "2026-12-v2":
+        accepted_notices.add("2026-12-v1")
+    if user.notice_version not in accepted_notices:
         raise AppError("La note d'information (loi 09-08) doit être remise et acquittée avant "
                        "l'enrôlement.", code="notice_required")
 
@@ -99,7 +102,7 @@ def _duplicate_check(db: Session, user: User, modality: str, template: np.ndarra
 
 
 def _maybe_activate(db: Session, user: User, actor: Principal) -> None:
-    if user.status == UserStatus.PENDING and "face" in vault.modalities(user.subject_id):
+    if user.status == UserStatus.PENDING and vault.modalities(user.subject_id):
         user.status = UserStatus.ACTIVE
         db.commit()
         audit.record("ADMIN", "USER_ACTIVATED", "success", actor_id=actor.id, target_id=user.id,
@@ -108,7 +111,7 @@ def _maybe_activate(db: Session, user: User, actor: Principal) -> None:
 
 def enrol_face(db: Session, actor: Principal, user_id: int, frames: list[str]) -> dict:
     user = get_user(db, user_id)
-    _precheck(user)
+    _precheck(user, allow_previous_face_notice=True)
     obs, errors = [], []
     for f in frames[: settings.MAX_FRAMES]:
         try:
@@ -137,4 +140,25 @@ def enrol_face(db: Session, actor: Principal, user_id: int, frames: list[str]) -
     _maybe_activate(db, user, actor)
     return {"modality": "face", "samples": len(obs), "quality": round(quality, 3),
             "intra_similarity": round(mean_sim, 3), "status": user.status}
+
+
+def enrol_fingerprint(db: Session, actor: Principal, user_id: int, encoded: str) -> dict:
+    user = get_user(db, user_id)
+    _precheck(user)
+    raw = b64_to_bytes(encoded, settings.MAX_IMAGE_BYTES, "empreinte")
+    sample = fingerprint.extract(raw)
+    for _, other in vault.all_for_modality(fingerprint.MODALITY, exclude_subject=user.subject_id):
+        if fingerprint.count_matches(other, sample) >= fingerprint.MIN_MATCHES:
+            audit.record("BIO", "ENROL_DUPLICATE", "denied", actor_id=actor.id, target_id=user.id,
+                         source_ip=actor.ip, modality=fingerprint.MODALITY)
+            raise ConflictError("Cette empreinte correspond déjà à une autre identité enrôlée.",
+                                code="duplicate_identity")
+
+    quality = min(len(sample) / fingerprint.MAX_FEATURES, 1.0)
+    vault.store(user.subject_id, fingerprint.MODALITY, fingerprint.MODEL_VERSION, sample, quality, 1,
+                fingerprint_upload=raw)
+    audit.record("BIO", "ENROL_FINGERPRINT", "success", actor_id=actor.id, target_id=user.id,
+                 source_ip=actor.ip, samples=1, keypoints=len(sample), raw_samples_stored=False)
+    _maybe_activate(db, user, actor)
+    return {"modality": fingerprint.MODALITY, "samples": 1, "status": user.status}
 

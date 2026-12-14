@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require
 from app.api.routers.auth import profile
-from app.api.schemas import EnrolFaceIn, ReasonIn, UserCreateIn, WorkstationIn
+from app.api.schemas import EnrolFaceIn, EnrolFingerprintIn, ReasonIn, UserCreateIn, WorkstationIn
 from app.core.errors import ConflictError, NotFoundError
 from app.security import workstation as ws_crypto
 from app.security.rbac import ROLE_LABELS
@@ -58,6 +58,12 @@ def acknowledge_notice(user_id: int, p: Principal = Depends(require("bio:enrol")
 def enrol_face(user_id: int, body: EnrolFaceIn, p: Principal = Depends(require("bio:enrol")),
                db: Session = Depends(get_identity_db)):
     return enrol.enrol_face(db, p, user_id, body.frames)
+
+
+@router.post("/users/{user_id}/enrol/fingerprint")
+def enrol_fingerprint(user_id: int, body: EnrolFingerprintIn, p: Principal = Depends(require("bio:enrol")),
+                      db: Session = Depends(get_identity_db)):
+    return enrol.enrol_fingerprint(db, p, user_id, body.fingerprint)
 
 
 @router.delete("/users/{user_id}/templates/{modality}")

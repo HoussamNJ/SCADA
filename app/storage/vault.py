@@ -9,14 +9,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 from cryptography.exceptions import InvalidTag
 from sqlalchemy import DateTime, Float, Integer, LargeBinary, String, UniqueConstraint, delete, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.core.errors import AppError
+from app.core.errors import AppError, ReplayError
 from app.security.crypto import Sealed, keys
 from app.storage.db import VaultBase, vault_session
 from app.storage.models import utcnow
@@ -42,6 +43,13 @@ class TemplateRow(VaultBase):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class FingerprintUpload(VaultBase):
+    __tablename__ = "fingerprint_uploads"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 @dataclass
 class TemplateMeta:
     modality: str
@@ -58,11 +66,33 @@ def _aad(subject_id: str, modality: str, model_version: str) -> bytes:
 
 
 class BiometricVault:
+    @staticmethod
+    def _record_fingerprint_upload(db: Session, raw: bytes) -> None:
+        now = utcnow()
+        digest = keys.mac("fingerprint-upload", raw)
+        db.execute(delete(FingerprintUpload).where(FingerprintUpload.expires_at <= now))
+        db.add(FingerprintUpload(digest=digest, expires_at=now + timedelta(hours=24)))
+        try:
+            db.flush()
+        except IntegrityError:
+            raise ReplayError("Ce fichier d'empreinte a déjà été utilisé. Importez une nouvelle capture.",
+                              code="fingerprint_replayed") from None
+
+    def remember_fingerprint_upload(self, raw: bytes) -> None:
+        with vault_session() as db:
+            self._record_fingerprint_upload(db, raw)
+
+    def expire_fingerprint_uploads(self, now: datetime) -> int:
+        with vault_session() as db:
+            return db.execute(delete(FingerprintUpload).where(FingerprintUpload.expires_at <= now)).rowcount
+
     def store(self, subject_id: str, modality: str, model_version: str, vector: np.ndarray,
-              quality: float, samples: int) -> None:
+              quality: float, samples: int, *, fingerprint_upload: bytes | None = None) -> None:
         vec = np.asarray(vector, dtype=np.float32)
         sealed = keys.seal(vec.tobytes(), _aad(subject_id, modality, model_version), PURPOSE)
         with vault_session() as db:
+            if fingerprint_upload is not None:
+                self._record_fingerprint_upload(db, fingerprint_upload)
             row = db.scalar(select(TemplateRow).where(TemplateRow.subject_id == subject_id,
                                                       TemplateRow.modality == modality))
             if row is None:

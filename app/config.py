@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     BOOTSTRAP_ADMIN_USERNAME: str = "secadmin"
     BOOTSTRAP_ADMIN_PASSWORD: str = ""
 
-    PRIVACY_NOTICE_VERSION: str = "2026-12-v1"
+    PRIVACY_NOTICE_VERSION: str = "2026-12-v2"
     CNDP_AUTHORISATION_REF: str = "A-XXXX/2026 (à obtenir avant déploiement réel)"
 
     # ------------------------------------------------------------------------

@@ -91,8 +91,8 @@ async function bootPage(requiredPerm) {
     el("a", { class: "brand", href: homeFor(user), title: "SCADA-BioAuth" },
       el("img", { src: "img/logo-mark.svg", alt: "", width: "26", height: "26" }),
       el("span", {}, "SCADA", el("span", { class: "accent" }, "·BioAuth"))),
-    el("nav", {}, NAV.filter(n => user.permissions.includes(n.perm)).map(n =>
-      el("a", { href: n.href, class: page === n.href ? "active" : "" }, n.label))),
+    el("nav", { "aria-label": "Navigation principale" }, NAV.filter(n => user.permissions.includes(n.perm)).map(n =>
+      el("a", { href: n.href, class: page === n.href ? "active" : "", "aria-current": page === n.href ? "page" : null }, n.label))),
     el("div", { class: "who" }, el("div", {}, user.display_name), el("div", { class: "muted" }, user.role_label)),
     el("button", { class: "sm", onclick: async () => { try { await api("/api/auth/logout", { method: "POST" }); } catch {} Session.clear(); location.href = "/ui/index.html"; } }, "Déconnexion"));
   document.body.prepend(header);

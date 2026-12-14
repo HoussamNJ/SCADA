@@ -2,6 +2,8 @@
 import base64
 import time
 
+import cv2
+import numpy as np
 import pyotp
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -114,7 +116,8 @@ def test_duplicate_identity_rejected(client, setup, fake_biometrics):
     assert r.status_code == 409 and r.json()["error"] == "duplicate_identity"
 
 
-def stepup(client, h, user_id, action, params, person_face, sign_it=True, otp=None, face=True, frames=None):
+def stepup(client, h, user_id, action, params, person_face, sign_it=True, otp=None, face=True, frames=None,
+           fingerprint=None, signed_fingerprint=None):
     ch = client.post("/api/stepup/challenge", headers=h, json={"action": action, "params": params})
     assert ch.status_code == 200, ch.text
     ch = ch.json()
@@ -122,13 +125,80 @@ def stepup(client, h, user_id, action, params, person_face, sign_it=True, otp=No
         frames = fakes.liveness_burst(person_face, ch["liveness"]["action"]) if face else []
     ts = int(time.time())
     body = {"challenge_id": ch["challenge_id"], "nonce": ch["nonce"], "ts": ts, "frames": frames, "otp": otp}
+    if fingerprint is not None:
+        body["fingerprint"] = fingerprint
     if sign_it:
         ws_id, priv = S["ws"]
+        samples = [f"fingerprint:{signed_fingerprint or fingerprint}"] if fingerprint is not None else frames
         msg = wscrypto.canonical_message(challenge_id=ch["challenge_id"], nonce=ch["nonce"], action=action,
                                          params_hash=ch["params_hash"], user_id=user_id, ts=ts,
-                                         samples_digest=digest_samples(frames))
+                                         samples_digest=digest_samples(samples))
         body.update(workstation_id=ws_id, signature=sign(priv, msg))
     return ch, body, client.post("/api/stepup/verify", headers=h, json=body)
+
+
+def fingerprint_scan(person: int, angle: int) -> str:
+    rng = np.random.default_rng(person)
+    y, x = np.mgrid[:320, :320].astype(float)
+    ridges = np.sin(0.61 * x + 1.8 * np.cos(y / 16) + np.sin((x + y) / 29))
+    image = (127 + 95 * ridges).astype(np.uint8)
+    for px, py in rng.integers(7, 313, size=(160, 2)):
+        cv2.circle(image, (int(px), int(py)), 3, 245, -1)
+    matrix = cv2.getRotationMatrix2D((160, 160), angle, 1)
+    rotated = cv2.warpAffine(image, matrix, (320, 320), borderValue=128)
+    return base64.b64encode(cv2.imencode(".png", rotated)[1].tobytes()).decode()
+
+
+def test_fingerprint_alternative_replay_and_risk_policy(client, setup):
+    admin = S["admin"]
+    username = "cq.empreinte"
+    created = client.post("/api/admin/users", headers=admin, json={
+        "username": username, "display_name": "Test empreinte", "role": "shift_supervisor",
+        "initial_password": PWD})
+    assert created.status_code == 201, created.text
+    uid = created.json()["id"]
+    root = f"/api/admin/users/{uid}"
+    initial = {"fingerprint": fingerprint_scan(8, 0)}
+    assert client.post(f"{root}/enrol/fingerprint", headers=admin, json=initial).json()["error"] == "notice_required"
+    assert client.post(f"{root}/notice", headers=admin).status_code == 200
+    enrolled = client.post(f"{root}/enrol/fingerprint", headers=admin, json=initial)
+    assert enrolled.status_code == 200 and enrolled.json()["status"] == "active", enrolled.text
+    clear_password_flag()
+    h, _ = login(client, username)
+    low = ("pump.set_speed", {"pump_id": "P1", "speed": 60})
+    high = ("alarm.set_threshold", {"name": "ph_min", "value": 6.5})
+
+    def verify_sample(command, sample, **kwargs):
+        return stepup(client, h, uid, *command, None, face=False, fingerprint=sample, **kwargs)
+
+    fresh = fingerprint_scan(8, 4)
+    ch, _, r = verify_sample(low, fresh, signed_fingerprint=fingerprint_scan(8, 3))
+    assert ch["fingerprint_available"] and not ch["face_available"]
+    assert r.status_code == 401, r.text
+    _, _, r = verify_sample(low, initial["fingerprint"])
+    assert r.status_code == 409 and r.json()["error"] == "fingerprint_replayed", r.text
+    _, _, r = verify_sample(low, fresh)
+    result = r.json()
+    assert r.status_code == 200 and result["granted"] and {"device", "fingerprint"} <= set(result["factors"]), r.text
+    executed = client.post("/api/scada/commands", headers={**h, "X-StepUp-Token": result["step_up_token"]},
+                           json={"action": low[0], "params": low[1]})
+    assert executed.status_code == 200 and executed.json()["executed"], executed.text
+    _, _, r = verify_sample(low, fresh)
+    assert r.status_code == 409 and r.json()["error"] == "fingerprint_replayed", r.text
+
+    _, _, r = verify_sample(high, fingerprint_scan(8, -4))
+    assert r.status_code == 200 and not r.json()["granted"] and "TOTP" in r.json()["reason"], r.text
+    enable_totp(client, h, username)
+    _, _, r = verify_sample(high, fingerprint_scan(9, 2), otp=fresh_otp(username))
+    assert r.status_code == 200 and not r.json()["granted"], r.text
+    _, _, r = verify_sample(high, fingerprint_scan(8, 6), otp=fresh_otp(username))
+    assert r.status_code == 200 and r.json()["granted"] and r.json()["degraded"], r.text
+    critical = ("dosing.set_setpoint", {"reagent": "chlore", "value": 1})
+    ch, _, r = verify_sample(critical, fingerprint_scan(8, -6), otp=fresh_otp(username))
+    assert not ch["fingerprint_available"] and r.json()["error"] == "fingerprint_not_allowed", r.text
+
+    deleted = client.delete(f"{root}/templates/fingerprint", headers=admin)
+    assert deleted.status_code == 200 and deleted.json()["status"] == "pending_enrolment", deleted.text
 
 
 def test_critical_command_full_chain_and_replays(client, setup, fake_biometrics):

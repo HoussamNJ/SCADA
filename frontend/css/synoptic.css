@@ -1,0 +1,29 @@
+.process-panel { margin-bottom: 16px; }
+.process-panel .panel-heading { align-items: center; }
+.process-panel h2 { font-size: clamp(19px, 2.3vw, 26px); }
+.process-hint { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.process-mobile-hint { display: none; }
+.process-legend { display: flex; gap: 7px 17px; align-items: center; flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
+.process-legend li { display: inline-flex; gap: 7px; align-items: center; color: #c4d5df; font-size: 11px; }
+.process-legend li::before { content: ""; width: 13px; height: 3px; border-radius: 2px; background: var(--pipe-color); }
+.water-raw { --pipe-color: #4ac9ed; }
+.water-process { --pipe-color: #a397ff; }
+.water-finished { --pipe-color: #6ce0bc; }
+.water-bypass { --pipe-color: #f1bb6c; }
+.process-scroll { overflow-x: auto; border: 1px solid #294654; border-radius: 10px; background: #0b1922; scrollbar-color: #4d7080 #11232d; }
+.process-map { position: relative; min-width: 920px; aspect-ratio: 1280 / 520;
+  background: radial-gradient(ellipse at 16% 16%, #173747b8, transparent 57%), radial-gradient(ellipse at 82% 32%, #1735389c, transparent 51%),
+    linear-gradient(#8ab8c019 1px, transparent 1px) 0 0 / 80px 80px,
+    linear-gradient(90deg, #8ab8c019 1px, transparent 1px) 0 0 / 80px 80px,
+    linear-gradient(#8ab8c00d 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(90deg, #8ab8c00d 1px, transparent 1px) 0 0 / 20px 20px, #0c1b25; }
+#process-canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.process-pump { position: absolute; top: 73.46%; width: 12.19%; height: 20.39%; padding: 0; color: var(--accent); background: transparent; border: 1px solid transparent; border-radius: 9px; }
+.pump-p1 { left: 2.19%; }
+.pump-p2 { left: 15.31%; }
+.pump-p3 { left: 28.44%; }
+.process-pump:hover, .process-pump:focus-visible { border-color: #9de9dc; background: #73e4c515; }
+.process-pump:focus-visible { outline-offset: -2px; }
+@media (max-width: 1000px) {
+  .process-mobile-hint { display: block; color: var(--muted); font-size: 11px; margin: 0 0 7px; }
+}

@@ -1,10 +1,10 @@
 """Adaptive (risk-based) authentication policy - 'the authentication level follows the risk'.
 
-Single biometric modality (face). Escalation with the risk of the command:
+Escalation with the risk of the command:
 
     READ      : password session
-    LOW       : password + workstation key + face match                   | alt: TOTP
-    HIGH      : password + workstation key + face match WITH liveness     | degraded: TOTP
+    LOW       : password + workstation key + face or fingerprint match   | alt: TOTP
+    HIGH      : password + workstation key + face match WITH liveness    | degraded: TOTP, with optional fingerprint
     CRITICAL  : password + workstation key + face WITH liveness at the strict
                 threshold + TOTP (personal possession factor)             | no degraded mode
 
@@ -31,8 +31,8 @@ LEVEL_PERMISSION = {Level.READ: "scada:read", Level.LOW: "scada:low", Level.HIGH
 
 REQUIREMENTS_TEXT = {
     Level.READ: "Mot de passe",
-    Level.LOW: "Mot de passe + poste + visage (ou TOTP)",
-    Level.HIGH: "Mot de passe + poste + visage avec vivacité (TOTP en mode dégradé)",
+    Level.LOW: "Mot de passe + poste + visage ou empreinte digitale (TOTP possible)",
+    Level.HIGH: "Mot de passe + poste + visage avec vivacité (empreinte + TOTP ou TOTP en mode dégradé)",
     Level.CRITICAL: "Mot de passe + poste + visage avec vivacité (seuil renforcé) + code TOTP",
 }
 
@@ -49,8 +49,7 @@ def otp_required(level: Level) -> bool:
     return level == Level.CRITICAL
 
 
-def evaluate(level: Level, factors: set[str]) -> PolicyDecision:
-    """factors: subset of {pwd, device, face, face_live, face_strict_live, otp}."""
+def evaluate(level: Level, factors: set[str], *, fingerprint_selected: bool = False) -> PolicyDecision:
     amr = sorted(factors)
     if "pwd" not in factors:
         return PolicyDecision(False, False, amr, "Session par mot de passe requise.")
@@ -58,6 +57,15 @@ def evaluate(level: Level, factors: set[str]) -> PolicyDecision:
         return PolicyDecision(True, False, amr, "Consultation autorisée.")
     if settings.REQUIRE_WORKSTATION_SIGNATURE and "device" not in factors:
         return PolicyDecision(False, False, amr, "Commande refusée : poste de contrôle non authentifié.")
+
+    if fingerprint_selected and level in {Level.LOW, Level.HIGH}:
+        if "fingerprint" not in factors:
+            return PolicyDecision(False, False, amr, "Empreinte digitale non reconnue.")
+        if level == Level.LOW:
+            return PolicyDecision(True, False, amr, "Niveau LOW satisfait par empreinte digitale.")
+        if "otp" in factors:
+            return PolicyDecision(True, True, amr, "Niveau HIGH en MODE DÉGRADÉ (empreinte digitale et TOTP).")
+        return PolicyDecision(False, False, amr, "Le code TOTP est requis avec l'empreinte digitale en HIGH.")
 
     if level == Level.LOW:
         if "face" in factors:

@@ -9,19 +9,30 @@ const StepUp = {
     catch (e) { toast(e.message, "err"); return null; }
     const t0 = Date.now();
     const ui = this._modal(ch);
-    const state = { frames: [], mode: "normal", useFace: true };
+    const state = { frames: [], method: ui.biometricMethod.value || "face" };
 
     return new Promise((resolve) => {
       const close = (val) => { Media.stopCamera(); ui.root.remove(); resolve(val); };
       ui.cancel.addEventListener("click", () => close(null));
 
-      ui.degraded.addEventListener("change", () => {
-        state.mode = ui.degraded.checked ? "degraded" : "normal";
-        state.useFace = !ui.degraded.checked;
+      const setMethod = () => {
+        state.method = ui.degraded.checked ? "totp" : (ui.biometricMethod.value || "face");
         ui.degradedBox.classList.toggle("hidden", !ui.degraded.checked);
-        ui.faceSec.classList.toggle("hidden", !state.useFace);
-        if (!state.useFace) Media.stopCamera();
-      });
+        ui.methodChoice.classList.toggle("hidden", ui.degraded.checked);
+        ui.faceSec.classList.toggle("hidden", state.method !== "face");
+        ui.fingerprintSec.classList.toggle("hidden", state.method !== "fingerprint");
+        if (state.method !== "face") {
+          Media.stopCamera();
+          state.frames = [];
+          ui.thumbs.replaceChildren();
+          ui.camStart.disabled = false;
+          ui.capture.disabled = true;
+          ui.hud.textContent = "Caméra arrêtée";
+        }
+      };
+      ui.degraded.addEventListener("change", setMethod);
+      ui.biometricMethod.addEventListener("change", setMethod);
+      setMethod();
 
       // ---- face capture with liveness ----------------------------------------
       ui.camStart.addEventListener("click", async () => {
@@ -52,18 +63,29 @@ const StepUp = {
 
       // ---- submit -----------------------------------------------------------
       ui.submit.addEventListener("click", async () => {
-        const frames = state.useFace ? state.frames : [];
-        const otp = (ch.otp_required || state.mode === "degraded") ? (ch.otp_required ? ui.otpCrit : ui.otp).value.trim() || null : null;
-        if (state.useFace && frames.length === 0) return toast("Capturez d'abord le visage.", "warn");
+        const method = state.method;
+        const frames = method === "face" ? state.frames : [];
+        const file = method === "fingerprint" ? ui.fingerprintFile.files[0] : null;
+        const otpInput = ch.otp_required ? ui.otpCrit : method === "totp" ? ui.otp :
+          method === "fingerprint" && ch.level === "HIGH" ? ui.fingerprintOtp : null;
+        const otp = otpInput?.value.trim() || null;
+        if (method === "face" && frames.length === 0) return toast("Capturez d'abord le visage.", "warn");
+        if (method === "fingerprint" && !file) return toast("Choisissez un scan d'empreinte.", "warn");
         if (ch.otp_required && !otp) return toast("Commande critique : saisissez votre code TOTP.", "warn");
-        if (!frames.length && !otp) return toast("Aucun facteur fourni.", "warn");
+        if (otpInput && !otp) return toast("Saisissez votre code TOTP.", "warn");
+        let fingerprint;
+        if (file) {
+          ui.submit.disabled = true;
+          try { fingerprint = await Media.readFingerprint(file, ch.fingerprint_max_bytes); }
+          catch (e) { ui.submit.disabled = false; return toast(e.message, "err"); }
+        }
         ui.submit.disabled = true; ui.result.innerHTML = ""; ui.result.append(el("div", { class: "alert" }, "Vérification en cours…"));
         try {
           const ts = ch.server_time + Math.round((Date.now() - t0) / 1000);
-          const body = { challenge_id: ch.challenge_id, nonce: ch.nonce, ts, frames, otp };
+          const body = { challenge_id: ch.challenge_id, nonce: ch.nonce, ts, frames, fingerprint, otp };
           const ws = await Workstation.info();
           if (ws) {
-            const digest = await samplesDigest(frames);
+            const digest = await samplesDigest(fingerprint ? [`fingerprint:${fingerprint}`] : frames);
             const msg = ["SCADA-BIOAUTH-v1", ch.challenge_id, ch.nonce, ch.action, ch.params_hash, String(user.id), String(ts), digest].join("|");
             const s = await Workstation.sign(msg);
             body.workstation_id = s.id; body.signature = s.signature;
@@ -100,6 +122,18 @@ const StepUp = {
     ui.degraded = el("input", { type: "checkbox", id: "deg" });
     ui.otp = el("input", { inputmode: "numeric", maxlength: "6", placeholder: "Code TOTP à 6 chiffres" });
     ui.otpCrit = el("input", { inputmode: "numeric", maxlength: "6", placeholder: "Code TOTP à 6 chiffres", autocomplete: "one-time-code" });
+    ui.biometricMethod = el("select", {},
+      ch.face_available || !ch.fingerprint_available ? el("option", { value: "face" }, "Visage") : null,
+      ch.fingerprint_available ? el("option", { value: "fingerprint" }, "Empreinte digitale") : null);
+    ui.methodChoice = el("label", { class: "stack" }, "Méthode biométrique", ui.biometricMethod);
+    ui.fingerprintFile = Media.fingerprintInput();
+    ui.fingerprintOtp = el("input", { inputmode: "numeric", maxlength: "6", placeholder: "Code à 6 chiffres",
+      autocomplete: "one-time-code" });
+    ui.fingerprintSec = el("div", { class: "stack hidden" },
+      el("h3", {}, "Empreinte digitale"),
+      el("label", {}, "Nouvelle capture (PNG ou BMP)", ui.fingerprintFile),
+      ch.level === "HIGH" ? (ch.otp_available ? el("label", {}, "Code TOTP (mode dégradé)", ui.fingerprintOtp)
+        : el("div", { class: "alert warn small" }, "Activez le TOTP dans « Mes données » pour utiliser l’empreinte en HIGH.")) : null);
     ui.submit = el("button", { class: "primary" }, "Signer et vérifier");
     ui.cancel = el("button", {}, "Annuler");
     ui.result = el("div", { class: "stack" });
@@ -128,7 +162,9 @@ const StepUp = {
       ch.otp_required ? null : el("div", { class: "row small" }, ui.degraded, el("label", { for: "deg" },
         ch.level === "LOW" ? "Utiliser le TOTP à la place du visage" : "Mode dégradé : visage indisponible (TOTP)")),
       ch.otp_required ? null : ui.degradedBox,
+      ch.fingerprint_available ? ui.methodChoice : null,
       el("div", { class: ch.otp_required ? "grid g2" : "stack" }, ui.faceSec, ui.otpSec),
+      ch.fingerprint_available ? ui.fingerprintSec : null,
       el("div", { class: "row" }, ui.submit, ui.cancel),
       ui.result));
     $("#modal-root").append(ui.root);
@@ -157,6 +193,10 @@ const StepUp = {
       card.append(bar("Visage", m.score, m.threshold, m.match ? " ✔" : " ✘"));
       card.append(el("div", { class: "muted" }, `Score = moyenne des ${Math.min(3, m.frontal_frames)} meilleures images de face nettes et entières (${m.frames} analysées) · seuil ${m.threshold} · vivacité : ${m.liveness ? "OK" : "échec"} (${m.liveness_reason})`));
       const y = yawLine(m.yaw); if (y) card.append(y);
+    }
+    if (r.fingerprint) {
+      card.append(el("div", { class: "small" },
+        `Empreinte digitale · ${r.fingerprint.matches} points appariés (minimum ${r.fingerprint.minimum}).`));
     }
     if (r.factors && r.factors.length) card.append(el("div", { class: "muted" }, "Facteurs validés : ", el("span", { class: "mono" }, r.factors.join(", "))));
     (r.warnings || []).forEach(w => card.append(el("div", { class: "alert warn" }, w)));

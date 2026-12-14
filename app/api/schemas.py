@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class LoginIn(BaseModel):
@@ -44,9 +44,16 @@ class VerifyIn(BaseModel):
     nonce: str = Field(max_length=64)
     ts: int
     frames: list[str] = Field(default_factory=list, max_length=10)
+    fingerprint: str | None = Field(default=None, min_length=1)
     otp: str | None = Field(default=None, max_length=8)
     workstation_id: str | None = Field(default=None, max_length=36)
     signature: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def one_biometric_sample_type(self):
+        if self.frames and self.fingerprint is not None:
+            raise ValueError("Choisissez le visage ou l'empreinte digitale.")
+        return self
 
 
 class CommandIn(BaseModel):
@@ -68,6 +75,10 @@ class ReasonIn(BaseModel):
 
 class EnrolFaceIn(BaseModel):
     frames: list[str] = Field(min_length=3, max_length=10)
+
+
+class EnrolFingerprintIn(BaseModel):
+    fingerprint: str = Field(min_length=1)
 
 
 class WorkstationIn(BaseModel):

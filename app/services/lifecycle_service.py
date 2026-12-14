@@ -7,6 +7,7 @@ from datetime import timedelta
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.biometrics.fingerprint import MODALITY as FINGERPRINT_MODALITY
 from app.config import settings
 from app.core.errors import AppError, AuthorizationError
 from app.services.auth_service import needs_biometrics, revoke_sessions
@@ -41,7 +42,7 @@ def reactivate(db: Session, actor: Principal, user_id: int) -> User:
     _no_self(actor, user)
     if user.status != UserStatus.SUSPENDED:
         raise AppError("Seul un compte suspendu peut être réactivé.")
-    complete = not needs_biometrics(user.role) or "face" in vault.modalities(user.subject_id)
+    complete = not needs_biometrics(user.role) or bool(vault.modalities(user.subject_id))
     user.status = UserStatus.ACTIVE if complete else UserStatus.PENDING
     user.failed_attempts, user.locked_until = 0, None
     db.commit()
@@ -75,11 +76,11 @@ def revoke(db: Session, actor: Principal, user_id: int, reason: str) -> dict:
 
 
 def delete_template(db: Session, actor: Principal, user_id: int, modality: str) -> dict:
-    if modality != "face":
+    if modality not in {"face", FINGERPRINT_MODALITY}:
         raise AppError("Modalité inconnue.")
     user = get_user(db, user_id)
     n = vault.delete(user.subject_id, modality)
-    if user.status == UserStatus.ACTIVE and needs_biometrics(user.role):
+    if user.status == UserStatus.ACTIVE and needs_biometrics(user.role) and not vault.modalities(user.subject_id):
         user.status = UserStatus.PENDING
         db.commit()
     audit.record("BIO", "TEMPLATE_DELETED", "success", actor_id=actor.id, target_id=user.id,
@@ -113,6 +114,8 @@ def run_retention(db: Session, actor_id: int | None = None) -> dict:
     s = db.execute(delete(SessionRecord).where(SessionRecord.expires_at < now - timedelta(days=1))).rowcount
     db.commit()
     a = audit.purge_older_than(settings.AUDIT_RETENTION_DAYS)
-    result = {"challenges": c or 0, "consumed_tokens": t or 0, "sessions": s or 0, "audit_events": a}
+    uploads = vault.expire_fingerprint_uploads(now)
+    result = {"challenges": c or 0, "consumed_tokens": t or 0, "sessions": s or 0, "audit_events": a,
+              "fingerprint_uploads": uploads}
     audit.record("PRIVACY", "RETENTION_PURGE", "success", actor_id=actor_id, **result)
     return result

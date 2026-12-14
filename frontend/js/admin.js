@@ -27,7 +27,8 @@
         el("td", {}, u.id), el("td", { class: "mono" }, u.username), el("td", {}, u.display_name),
         el("td", {}, roleLabel[u.role] || u.role),
         el("td", {}, badge(STATUS_FR[u.status] || u.status, `st-${u.status}`), u.locked ? badge("verrouillé", "st-revoked") : ""),
-        el("td", { class: "small" }, u.biometric_role ? (u.templates.map(t => `${t.modality} (q=${t.quality}, n=${t.samples})`).join(", ") || "aucun") : el("span", { class: "muted" }, "non requis")),
+        el("td", { class: "small" }, u.biometric_role ? (u.templates.map(t => t.modality === "fingerprint"
+          ? "empreinte digitale" : `${t.modality} (q=${t.quality}, n=${t.samples})`).join(", ") || "aucun") : el("span", { class: "muted" }, "non requis")),
         el("td", { class: "small" }, u.clearance_expires_at ? fmtDate(u.clearance_expires_at).split(" ")[0] : "—"),
         el("td", {}, act)));
     }
@@ -86,7 +87,28 @@
       faceBtn.disabled = false;
     });
 
-    const delBtn = (m) => el("button", { class: "sm danger", onclick: async () => { if (!confirm(`Supprimer le gabarit ${m} ?`)) return; await api(`/api/admin/users/${u.id}/templates/${m}`, { method: "DELETE" }); toast(`Gabarit ${m} supprimé`); refreshStatus(); loadUsers(); } }, `Supprimer gabarit ${m}`);
+    const fingerprintFile = Media.fingerprintInput();
+    const fingerprintOut = el("div", { class: "hidden" });
+    const importFingerprint = el("button", { class: "primary", onclick: async () => {
+      importFingerprint.disabled = true;
+      try {
+        const fingerprint = await Media.readFingerprint(fingerprintFile.files[0]);
+        await api(`/api/admin/users/${u.id}/enrol/fingerprint`, { method: "POST", body: { fingerprint } });
+        fingerprintOut.className = "alert ok small";
+        fingerprintOut.textContent = "Gabarit d’empreinte enregistré et chiffré.";
+        await Promise.all([refreshStatus(), loadUsers()]);
+      } catch (e) { showError(fingerprintOut, e); }
+      finally { fingerprintFile.value = ""; importFingerprint.disabled = false; }
+    } }, "Enregistrer l’empreinte");
+
+    const delBtn = (modality, label) => el("button", { class: "sm danger", onclick: async () => {
+      if (!confirm(`Supprimer le gabarit ${label} ?`)) return;
+      try {
+        await api(`/api/admin/users/${u.id}/templates/${modality}`, { method: "DELETE" });
+        toast("Gabarit supprimé");
+        await Promise.all([refreshStatus(), loadUsers()]);
+      } catch (e) { toast(e.message, "err"); }
+    } }, `Supprimer gabarit ${label}`);
 
     box.append(
       el("div", { class: "row between" }, el("h2", {}, `Enrôlement — ${u.display_name} (${u.username})`),
@@ -99,10 +121,10 @@
           el("a", { href: "privacy.html?public=1", target: "_blank", class: "small" }, "Note complète"), ackBtn),
         el("div", { class: "stack" }, el("h3", {}, "2 · Visage"), el("div", { class: "cam" }, video, el("div", { class: "guide" }), hud),
           el("div", { class: "row" }, camBtn, faceBtn), thumbs, faceOut),
-        el("div", { class: "stack small muted" }, el("h3", {}, "3 · Activation"),
-          el("div", {}, "Le compte passe ACTIF dès que le gabarit visage est enregistré (contrôle anti-doublon 1:N effectué)."),
-          el("div", {}, "Pour les commandes CRITICAL, l'opérateur doit aussi activer son TOTP dans « Mes données »."))),
-      el("div", { class: "row" }, delBtn("face")));
+        el("div", { class: "stack" }, el("h3", {}, "2 · Empreinte digitale"),
+          el("label", {}, "Scan d’empreinte (PNG ou BMP)", fingerprintFile), importFingerprint, fingerprintOut)),
+      el("div", { class: "small" }, "Le premier gabarit active le compte. Les commandes CRITICAL exigent un visage enrôlé et un code TOTP."),
+      el("div", { class: "row" }, delBtn("face", "visage"), delBtn("fingerprint", "empreinte")));
     refreshStatus();
     box.scrollIntoView({ behavior: "smooth" });
   }

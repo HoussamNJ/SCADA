@@ -21,4 +21,5 @@ def verify(body: VerifyIn, p: Principal = Depends(active_principal), db: Session
     """Biometric 1:1 verification + multi-frame fusion + liveness + policy -> single-use step-up token."""
     return stepup_service.verify(db, p, challenge_id=body.challenge_id, nonce=body.nonce, ts=body.ts,
                                  frames=body.frames, otp=body.otp,
-                                 workstation_id=body.workstation_id, signature=body.signature)
+                                 workstation_id=body.workstation_id, signature=body.signature,
+                                 fingerprint_image=body.fingerprint)

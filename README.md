@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Authentification biométrique faciale pour un SCADA de station d'eau</b></p>
+<p align="center"><b>Authentification biométrique pour un SCADA de station d'eau</b></p>
 
 ---
 
@@ -19,17 +19,18 @@ Le système lie chaque commande critique à **une personne précise, présente e
 | Niveau | Exemples de commandes | Exigence |
 |---|---|---|
 | **READ** | consulter le tableau de bord, exporter l'historique | mot de passe |
-| **LOW** | vitesse d'une pompe (plage sûre) | mot de passe + poste + visage ≥ 0,40 (alternative : TOTP) |
-| **HIGH** | seuils d'alarme qualité | mot de passe + poste + visage **avec vivacité** (TOTP = mode dégradé, journalisé) |
+| **LOW** | vitesse d'une pompe (plage sûre) | mot de passe + poste + visage ≥ 0,40, empreinte digitale ou TOTP |
+| **HIGH** | seuils d'alarme qualité | mot de passe + poste + visage **avec vivacité**. En mode dégradé journalisé, TOTP seul ou empreinte digitale + TOTP |
 | **CRITICAL** | dosage chimique, désinfection, bypass, distribution, capteurs | mot de passe + poste + visage **vivant au seuil renforcé ≥ 0,45** + **code TOTP** ; aucun mode dégradé |
 
-> **Choix d'une modalité unique (visage).** La première version combinait visage et voix. Après échange avec l'encadrant, la reconnaissance vocale a été retirée : le clonage vocal en temps réel la rend obsolète comme facteur d'authentification en 2026. Les sécurités apportées par la voix sont remplacées par trois mécanismes : la **fusion multi-instance** (plusieurs images du visage par défi), un **seuil renforcé** pour CRITICAL et un **facteur de possession TOTP obligatoire** pour CRITICAL. Le détail est dans [docs/03-pipeline-biometrique.md §1](docs/03-pipeline-biometrique.md).
+> La première version combinait visage et voix. Après échange avec l'encadrant, la reconnaissance vocale a été retirée. Le parcours facial repose sur la **fusion multi-instance** et la **vivacité**, avec un **seuil renforcé** et un TOTP obligatoire en CRITICAL. Le détail est dans [docs/03-pipeline-biometrique.md §1](docs/03-pipeline-biometrique.md).
 
 ---
 
 ## 1. Fonctionnalités
 
 - **Biométrie faciale** : YuNet (détection, 5 points) + SFace (vecteur 128-d), **vérification 1:1** uniquement. Le 1:N ne sert qu'au contrôle anti-doublon à l'enrôlement.
+- **Empreinte digitale** par import d'un scan PNG ou BMP, avec descripteurs RootSIFT et validation géométrique des correspondances. Le serveur conserve le gabarit chiffré et refuse pendant 24 h un fichier déjà utilisé. La vérification de vivacité est propre au parcours facial.
 - **Fusion multi-instance au niveau des scores** : chaque défi capture une rafale de 10 images. Le score retenu est la **moyenne des 3 meilleures images de face**. Sur LFW, l'EER passe de 0,33 % (une image) à 0 %. Prendre la meilleure image seule triplerait au contraire le FAR (voir [l'évaluation](docs/evaluation/RESULTATS.md)).
 - **Détection de vivacité active** : le serveur tire au hasard une rotation de tête (gauche ou droite). Le serveur vérifie ensuite la trajectoire du lacet, que les images sont toutes distinctes et que la même identité est présente sur toute la rafale.
 - **Authentification cryptographique complémentaire** : chaque poste de contrôle possède une clé **ECDSA P-256 non exportable** (WebCrypto). Elle signe le défi, les paramètres de la commande et l'empreinte SHA-256 des images. Un attaquant distant muni d'identifiants volés ne peut donc pas commander l'usine (scénario Oldsmar).
@@ -117,6 +118,12 @@ python scripts/seed_demo.py      # cq.youssef (chef de quart), op.amina (opérat
    - Tous les évènements sont visibles, puis *Vérifier la chaîne* → intègre.
    - La falsification se détecte : modifiez une ligne de `data/audit.db` avec un éditeur SQLite, puis relancez la vérification → *« chaîne rompue à l'évènement #n »*.
 7. **Révocation** (`secadmin`) → *Révoquer* : le gabarit et le secret TOTP sont détruits immédiatement et les sessions fermées.
+
+### Démonstration avec une empreinte digitale
+
+Dans **Identités & enrôlement**, ouvre le compte, fais acquitter la note d’information, puis importe un premier scan dans **Empreinte digitale**. Le premier gabarit active le compte. Tu peux aussi ajouter cette modalité à un compte déjà enrôlé par visage.
+
+Dans **Supervision SCADA**, ouvre une commande LOW ou HIGH et choisis **Empreinte digitale**. Importe une autre capture du même doigt, puis clique sur **Signer et vérifier**. Pour HIGH, saisis également le code TOTP. Utilise des scans distincts à chaque essai. Pour un essai sans capteur, le [projet de référence](https://github.com/Hamza-Elbk/biometry_scada/blob/main/TESTER.md) propose un générateur d’images synthétiques.
 
 ## 6. Tests et évaluation
 

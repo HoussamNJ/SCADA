@@ -5,24 +5,95 @@
   <title>SCADA-BioAuth · Supervision</title>
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/console.css">
+  <link rel="stylesheet" href="css/synoptic.css">
 </head>
-<body>
-  <main class="stack">
-    <div class="row between">
-      <div><h1>Supervision — Station de traitement</h1><div class="muted small" id="updated">—</div></div>
-      <div id="ws-status" class="alert small">Vérification du poste…</div>
-    </div>
-    <div class="grid g-hmi">
-      <div class="stack">
-        <div class="card"><h2>Synoptique du procédé</h2><div class="synoptic" id="synoptic"></div></div>
-        <div class="card"><h2>Mesures qualité</h2><div class="kpis" id="kpis"></div></div>
-        <div class="grid g2">
-          <div class="card"><h2>Alarmes actives</h2><ul class="alarms" id="alarms"></ul></div>
-          <div class="card"><h2>Consignes</h2><div id="setpoints" class="small"></div></div>
-        </div>
-        <div class="card"><h2>Dernière commande</h2><div id="last" class="small muted">Aucune</div></div>
+<body class="hmi-page">
+  <main class="control-room">
+    <header class="control-heading">
+      <div>
+        <div class="station-context">Supervision SCADA <span class="simulation-tag">Simulation</span></div>
+        <h1>Station de traitement</h1>
       </div>
-      <div class="card"><h2>Commandes</h2><div id="commands"></div></div>
+      <div class="station-status">
+        <span id="ws-status" class="status-chip">Vérification du poste…</span>
+        <button id="refresh-state" type="button" class="refresh-button"><span aria-hidden="true">↻</span>Actualiser</button>
+        <a class="command-jump" href="#commands-title">Commandes</a>
+      </div>
+    </header>
+    <div class="telemetry-status">
+      <span class="status-chip" id="telemetry-connection" role="status">Connexion en cours</span>
+      <span id="updated">En attente du premier relevé</span>
+    </div>
+
+    <section class="card console-panel process-panel" aria-labelledby="process-title">
+      <div class="panel-heading">
+        <div>
+          <h2 id="process-title">Synoptique hydraulique</h2>
+          <p class="process-hint">Sélectionne une pompe sur le schéma pour ouvrir son réglage.</p>
+        </div>
+        <ul class="process-legend" aria-label="Légende des conduites">
+          <li class="water-raw">Eau brute</li><li class="water-process">En traitement</li><li class="water-finished">Eau traitée</li>
+          <li class="water-bypass">Bypass</li>
+        </ul>
+      </div>
+      <p class="process-mobile-hint">Fais défiler le schéma pour suivre les conduites.</p>
+      <div class="process-scroll" tabindex="0" role="region" aria-label="Schéma de la station de gauche à droite">
+        <div class="process-map">
+          <canvas id="process-canvas" width="1280" height="520" aria-hidden="true"></canvas>
+          <button type="button" class="process-pump pump-p1" data-pump="P1" aria-label="Réglage de la pompe P1"></button>
+          <button type="button" class="process-pump pump-p2" data-pump="P2" aria-label="Réglage de la pompe P2"></button>
+          <button type="button" class="process-pump pump-p3" data-pump="P3" aria-label="Réglage de la pompe P3"></button>
+        </div>
+      </div>
+      <ol class="sr-only" id="synoptic" aria-label="État des étapes du procédé"></ol>
+      <dl class="process-summary" id="process-summary"></dl>
+    </section>
+
+    <section aria-labelledby="measures-title" class="measure-section">
+      <h2 id="measures-title" class="sr-only">Mesures en direct</h2>
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <div class="control-grid">
+      <div class="control-content">
+        <section class="card console-panel trend-panel" aria-labelledby="trends-title">
+          <div class="panel-heading">
+            <h2 id="trends-title">Tendances des mesures</h2>
+            <label class="trend-control"><span class="sr-only">Mesure à afficher</span><select id="trend-metric"></select></label>
+          </div>
+          <div class="trend-meta"><span id="trend-value" class="trend-value">—</span><span id="trend-summary">En attente des relevés</span></div>
+          <canvas id="trend-chart" role="img" aria-labelledby="trends-title trend-summary"></canvas>
+        </section>
+
+        <div class="detail-grid">
+          <section class="card console-panel" aria-labelledby="alarms-title">
+            <div class="panel-heading"><h2 id="alarms-title">Alarmes actives</h2><span id="alarm-count" class="status-chip">—</span></div>
+            <ul class="alarms" id="alarms"><li class="muted">En attente du premier relevé</li></ul>
+          </section>
+          <section class="card console-panel" aria-labelledby="setpoints-title">
+            <div class="panel-heading"><h2 id="setpoints-title">Consignes du procédé</h2></div>
+            <div id="setpoints" class="setpoint-groups"></div>
+          </section>
+        </div>
+      </div>
+
+      <aside class="control-sidebar" aria-label="Pilotage de la station">
+        <section class="card console-panel command-panel" aria-labelledby="commands-title">
+          <div class="panel-heading"><h2 id="commands-title">Commandes</h2></div>
+          <div class="command-filters" id="command-filters" role="group" aria-label="Catégories de commandes">
+            <button type="button" data-group="adjust" aria-pressed="true">Réglages</button>
+            <button type="button" data-group="read" aria-pressed="false">Lecture</button>
+            <button type="button" data-group="critical" aria-pressed="false">Critiques</button>
+          </div>
+          <div id="command-access" class="hidden"></div>
+          <div id="commands" class="command-list"><p class="muted">Chargement des commandes…</p></div>
+        </section>
+        <section class="card console-panel activity-panel" aria-labelledby="activity-title">
+          <div class="panel-heading"><h2 id="activity-title">Dernière commande</h2></div>
+          <div id="last" class="command-activity muted">Aucune commande exécutée</div>
+        </section>
+      </aside>
     </div>
   </main>
   <div id="modal-root"></div>
@@ -30,6 +101,8 @@
   <script src="js/media.js"></script>
   <script src="js/workstation.js"></script>
   <script src="js/stepup.js"></script>
+  <script src="js/hmi-trend.js"></script>
+  <script src="js/hmi-synoptic.js"></script>
   <script src="js/hmi.js"></script>
 </body>
 </html>

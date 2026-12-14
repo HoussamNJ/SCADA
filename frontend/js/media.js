@@ -1,4 +1,4 @@
-// Acquisition front-end: camera frames (JPEG). No microphone: face-only system.
+// Acquisition front-end: camera frames (JPEG) and fingerprint scans (PNG/BMP).
 // Raw samples stay in browser memory, are sent once over TLS and are never stored server-side.
 "use strict";
 
@@ -12,6 +12,19 @@ const Media = {
     return this.stream;
   },
   stopCamera() { if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; } },
+  fingerprintInput() {
+    return el("input", { type: "file", accept: ".png,.bmp,image/png,image/bmp" });
+  },
+  readFingerprint(file, maxBytes = 8_000_000) {
+    if (!file) throw new Error("Choisissez un scan d'empreinte au format PNG ou BMP.");
+    if (file.size > maxBytes) throw new Error("Le fichier d'empreinte est trop volumineux.");
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Impossible de lire le fichier d'empreinte."));
+      reader.readAsDataURL(file);
+    });
+  },
   // Raw (non-mirrored) frame -> JPEG data URL
   grab(video, quality = 0.9) {
     const c = document.createElement("canvas");

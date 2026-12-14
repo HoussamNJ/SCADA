@@ -19,7 +19,7 @@ from datetime import timedelta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.biometrics import liveness
+from app.biometrics import fingerprint, liveness
 from app.biometrics.face import QUALITY_MESSAGES, cosine, face_engine
 from app.biometrics.samples import b64_to_bytes, decode_image, digest_samples
 from app.config import settings
@@ -73,6 +73,7 @@ def create_challenge(db: Session, p: Principal, action: str, params: dict) -> di
     db.commit()
     audit.record("AUTH", "STEPUP_CHALLENGE", "info", actor_id=p.id, source_ip=p.ip, action=action,
                  level=cmd.level.value, challenge=ch.id)
+    modalities = vault.modalities(p.user.subject_id)
     return {
         "challenge_id": ch.id, "nonce": nonce, "action": action, "label": cmd.label,
         "level": cmd.level.value, "params": clean, "params_hash": ch.params_hash,
@@ -81,6 +82,9 @@ def create_challenge(db: Session, p: Principal, action: str, params: dict) -> di
         "workstation_required": settings.REQUIRE_WORKSTATION_SIGNATURE,
         "otp_required": policy.otp_required(cmd.level),
         "otp_available": auth_service.totp_enabled(p.user),
+        "face_available": "face" in modalities,
+        "fingerprint_available": cmd.level != Level.CRITICAL and fingerprint.MODALITY in modalities,
+        "fingerprint_max_bytes": settings.MAX_IMAGE_BYTES,
         "expires_in": settings.CHALLENGE_TTL_SECONDS, "server_time": int(time.time()),
     }
 
@@ -153,12 +157,16 @@ def _face(subject_id: str, frames: list[str], action: str, threshold: float) -> 
 
 # --------------------------------------------------------------------------- verify
 def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int, frames: list[str],
-           otp: str | None, workstation_id: str | None, signature: str | None) -> dict:
+           otp: str | None, workstation_id: str | None, signature: str | None,
+           fingerprint_image: str | None = None) -> dict:
     auth_service.ensure_not_locked(p.user)
     ch = _consume_challenge(db, p, challenge_id, nonce)
     level = Level(ch.level)
     if abs(int(time.time()) - int(ts)) > settings.CLOCK_SKEW_SECONDS:
         raise ReplayError("Horodatage hors fenêtre autorisée.", code="stale_request")
+    if fingerprint_image is not None and level == Level.CRITICAL:
+        raise AuthorizationError("Commande critique : visage avec vivacité et code TOTP requis.",
+                                 code="fingerprint_not_allowed")
 
     factors: set[str] = {"pwd"}
     warnings: list[str] = []
@@ -169,9 +177,10 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
         ws = db.get(Workstation, workstation_id)
         if ws is None or not ws.active:
             raise AuthenticationError("Poste de contrôle inconnu ou révoqué.", code="workstation_invalid")
+        samples = frames if fingerprint_image is None else [f"fingerprint:{fingerprint_image}"]
         msg = workstation.canonical_message(challenge_id=ch.id, nonce=nonce, action=ch.action,
                                             params_hash=ch.params_hash, user_id=p.id, ts=int(ts),
-                                            samples_digest=digest_samples(frames))
+                                            samples_digest=digest_samples(samples))
         try:
             workstation.verify_signature(ws.public_key_spki, msg, signature)
         except AuthenticationError:
@@ -197,8 +206,27 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
         if face_r["match"] and face_r["liveness"] and face_r["score"] >= settings.FACE_THRESHOLD_CRITICAL:
             factors.add("face_strict_live")
 
+    fingerprint_r = None
+    if fingerprint_image is not None:
+        reference = vault.load(p.user.subject_id, fingerprint.MODALITY)
+        if reference is None:
+            raise AcquisitionError("Aucune empreinte digitale enrôlée.", code="fingerprint_not_enrolled")
+        try:
+            raw = b64_to_bytes(fingerprint_image, settings.MAX_IMAGE_BYTES, "empreinte")
+            sample = fingerprint.extract(raw)
+            vault.remember_fingerprint_upload(raw)
+        except AppError as exc:
+            audit.record("BIO", "STEPUP_FINGERPRINT_FAILED", "failure", actor_id=p.id, source_ip=p.ip,
+                         action=ch.action, level=level.value, challenge=ch.id, code=exc.code)
+            raise
+        matches = fingerprint.count_matches(reference, sample)
+        fingerprint_r = {"matches": matches, "minimum": fingerprint.MIN_MATCHES,
+                         "match": matches >= fingerprint.MIN_MATCHES}
+        if fingerprint_r["match"]:
+            factors.add(fingerprint.MODALITY)
+
     # -- 3. alternative factor -------------------------------------------------------
-    if otp:
+    if otp and (fingerprint_r is None or fingerprint_r["match"] and level == Level.HIGH):
         if auth_service.verify_user_otp(db, p.user, otp):
             factors.add("otp")
         else:
@@ -207,7 +235,7 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
     face_ok = bool(face_r and face_r["acquired"])
     # nothing usable AND no code submitted -> acquisition error (no penalty). A submitted but
     # wrong TOTP falls through to the policy and counts as a failure (anti brute-force).
-    if not face_ok and not otp:
+    if not face_ok and fingerprint_r is None and not otp:
         audit.record("BIO", "STEPUP_ACQUISITION_FAILED", "failure", actor_id=p.id, source_ip=p.ip,
                      action=ch.action, level=level.value, challenge=ch.id,
                      face_error=(face_r or {}).get("error"), yaw=(face_r or {}).get("yaw"))
@@ -215,7 +243,7 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
                                " Vous pouvez réessayer ou utiliser le mode dégradé (TOTP).",
                                code="acquisition_failed", details={"face": face_r})
 
-    decision = policy.evaluate(level, factors)
+    decision = policy.evaluate(level, factors, fingerprint_selected=fingerprint_r is not None)
     details = {"action": ch.action, "level": level.value, "challenge": ch.id, "factors": sorted(factors),
                "face_score": (face_r or {}).get("score"), "face_threshold": threshold,
                "face_liveness": (face_r or {}).get("liveness"),
@@ -224,6 +252,9 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
                "workstation": ws_name}
     result = {"granted": decision.granted, "degraded": decision.degraded, "reason": decision.reason,
               "level": level.value, "factors": sorted(factors), "warnings": warnings, "face": face_r}
+    if fingerprint_r is not None:
+        details["fingerprint_matches"] = fingerprint_r["matches"]
+        result["fingerprint"] = fingerprint_r
 
     if not decision.granted:
         auth_service.register_failure(db, p.user, p.ip, "STEPUP")
