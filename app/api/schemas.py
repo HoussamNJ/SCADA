@@ -49,12 +49,6 @@ class VerifyIn(BaseModel):
     workstation_id: str | None = Field(default=None, max_length=36)
     signature: str | None = Field(default=None, max_length=200)
 
-    @model_validator(mode="after")
-    def one_biometric_sample_type(self):
-        if self.frames and self.fingerprint is not None:
-            raise ValueError("Choisissez le visage ou l'empreinte digitale.")
-        return self
-
 
 class CommandIn(BaseModel):
     action: str = Field(max_length=64)

@@ -19,7 +19,7 @@ from datetime import timedelta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.biometrics import fingerprint, liveness
+from app.biometrics import fingerprint, fusion, liveness
 from app.biometrics.face import QUALITY_MESSAGES, cosine, face_engine
 from app.biometrics.samples import b64_to_bytes, decode_image, digest_samples
 from app.config import settings
@@ -64,6 +64,12 @@ def create_challenge(db: Session, p: Principal, action: str, params: dict) -> di
         raise AuthorizationError("Enrôlement biométrique incomplet : commande impossible.",
                                  code="not_enrolled")
     auth_service.ensure_not_locked(p.user)
+    modalities = vault.modalities(p.user.subject_id)
+    fusion_required = cmd.level == Level.CRITICAL and settings.CRITICAL_REQUIRES_FUSION
+    if fusion_required and not {"face", fingerprint.MODALITY} <= set(modalities):
+        raise AuthorizationError("Commande critique : la fusion visage + empreinte est obligatoire. "
+                                 "Faites enrôler votre empreinte digitale par l'administrateur sécurité.",
+                                 code="fusion_enrolment_required")
     nonce = secrets.token_urlsafe(24)
     ch = Challenge(id=secrets.token_urlsafe(16), user_id=p.id, sid=p.sid, nonce_hash=sha256_hex(nonce.encode()),
                    action=action, params_hash=params_digest(clean), level=cmd.level.value,
@@ -73,7 +79,6 @@ def create_challenge(db: Session, p: Principal, action: str, params: dict) -> di
     db.commit()
     audit.record("AUTH", "STEPUP_CHALLENGE", "info", actor_id=p.id, source_ip=p.ip, action=action,
                  level=cmd.level.value, challenge=ch.id)
-    modalities = vault.modalities(p.user.subject_id)
     return {
         "challenge_id": ch.id, "nonce": nonce, "action": action, "label": cmd.label,
         "level": cmd.level.value, "params": clean, "params_hash": ch.params_hash,
@@ -84,6 +89,8 @@ def create_challenge(db: Session, p: Principal, action: str, params: dict) -> di
         "otp_available": auth_service.totp_enabled(p.user),
         "face_available": "face" in modalities,
         "fingerprint_available": cmd.level != Level.CRITICAL and fingerprint.MODALITY in modalities,
+        "fusion_available": "face" in modalities and fingerprint.MODALITY in modalities,
+        "fusion_required": fusion_required,
         "fingerprint_max_bytes": settings.MAX_IMAGE_BYTES,
         "expires_in": settings.CHALLENGE_TTL_SECONDS, "server_time": int(time.time()),
     }
@@ -164,8 +171,10 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
     level = Level(ch.level)
     if abs(int(time.time()) - int(ts)) > settings.CLOCK_SKEW_SECONDS:
         raise ReplayError("Horodatage hors fenêtre autorisée.", code="stale_request")
-    if fingerprint_image is not None and level == Level.CRITICAL:
-        raise AuthorizationError("Commande critique : visage avec vivacité et code TOTP requis.",
+    multimodal = fingerprint_image is not None and bool(frames)
+    if fingerprint_image is not None and not frames and level == Level.CRITICAL:
+        raise AuthorizationError("Commande critique : fusion visage + empreinte et code TOTP requis "
+                                 "(l'empreinte n'est acceptée qu'en fusion avec le visage).",
                                  code="fingerprint_not_allowed")
 
     factors: set[str] = {"pwd"}
@@ -177,7 +186,7 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
         ws = db.get(Workstation, workstation_id)
         if ws is None or not ws.active:
             raise AuthenticationError("Poste de contrôle inconnu ou révoqué.", code="workstation_invalid")
-        samples = frames if fingerprint_image is None else [f"fingerprint:{fingerprint_image}"]
+        samples = list(frames) + ([f"fingerprint:{fingerprint_image}"] if fingerprint_image is not None else [])
         msg = workstation.canonical_message(challenge_id=ch.id, nonce=nonce, action=ch.action,
                                             params_hash=ch.params_hash, user_id=p.id, ts=int(ts),
                                             samples_digest=digest_samples(samples))
@@ -198,7 +207,7 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
     # -- 2. face, 1:1 against the claimed identity only ------------------------------
     threshold = settings.FACE_THRESHOLD_CRITICAL if level == Level.CRITICAL else settings.FACE_THRESHOLD
     face_r = _face(p.user.subject_id, frames, ch.liveness_action, threshold) if frames else None
-    if face_r and face_r["acquired"]:
+    if face_r and face_r["acquired"] and not multimodal:
         if face_r["score"] >= settings.FACE_THRESHOLD:
             factors.add("face")
             if face_r["liveness"]:
@@ -222,11 +231,35 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
         matches = fingerprint.count_matches(reference, sample)
         fingerprint_r = {"matches": matches, "minimum": fingerprint.MIN_MATCHES,
                          "match": matches >= fingerprint.MIN_MATCHES}
-        if fingerprint_r["match"]:
-            factors.add(fingerprint.MODALITY)
+
+    # -- 2b. multimodal score-level fusion (face + fingerprint) ------------------------
+    # The decision rests on the fused score, plus a face floor (LOW/HIGH) or the face threshold
+    # (CRITICAL), so that a fake fingerprint shown with another person's face is not enough.
+    # If the face could not be acquired, fusion is impossible: the request is handled as
+    # fingerprint-only.
+    fusion_r = None
+    if multimodal and face_r and face_r["acquired"]:
+        fused = fusion.fuse(face_r["score"], fingerprint_r["matches"])
+        fusion_r = {"score": round(fused, 4), "threshold": settings.FUSION_THRESHOLD,
+                    "threshold_critical": settings.FUSION_THRESHOLD_CRITICAL,
+                    "face_score": face_r["score"], "fingerprint_matches": fingerprint_r["matches"],
+                    "face_floor": settings.FUSION_FACE_FLOOR,
+                    "match": fused >= settings.FUSION_THRESHOLD and face_r["score"] >= settings.FUSION_FACE_FLOOR}
+        if fusion_r["match"]:
+            factors.add("multimodal")
+            if face_r["liveness"]:
+                factors.add("multimodal_live")
+        if (fused >= settings.FUSION_THRESHOLD_CRITICAL and face_r["liveness"]
+                and face_r["score"] >= settings.FACE_THRESHOLD):
+            factors.add("multimodal_strict_live")
+    elif multimodal and level == Level.CRITICAL:
+        fingerprint_r["match"] = False   # no face: fingerprint alone never satisfies CRITICAL
+    fingerprint_only = fingerprint_r is not None and fusion_r is None
+    if fingerprint_only and fingerprint_r["match"]:
+        factors.add(fingerprint.MODALITY)
 
     # -- 3. alternative factor -------------------------------------------------------
-    if otp and (fingerprint_r is None or fingerprint_r["match"] and level == Level.HIGH):
+    if otp and (not fingerprint_only or fingerprint_r["match"] and level in (Level.HIGH, Level.CRITICAL)):
         if auth_service.verify_user_otp(db, p.user, otp):
             factors.add("otp")
         else:
@@ -243,7 +276,7 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
                                " Vous pouvez réessayer ou utiliser le mode dégradé (TOTP).",
                                code="acquisition_failed", details={"face": face_r})
 
-    decision = policy.evaluate(level, factors, fingerprint_selected=fingerprint_r is not None)
+    decision = policy.evaluate(level, factors, fingerprint_selected=fingerprint_only)
     details = {"action": ch.action, "level": level.value, "challenge": ch.id, "factors": sorted(factors),
                "face_score": (face_r or {}).get("score"), "face_threshold": threshold,
                "face_liveness": (face_r or {}).get("liveness"),
@@ -255,6 +288,9 @@ def verify(db: Session, p: Principal, *, challenge_id: str, nonce: str, ts: int,
     if fingerprint_r is not None:
         details["fingerprint_matches"] = fingerprint_r["matches"]
         result["fingerprint"] = fingerprint_r
+    if fusion_r is not None:
+        details["fusion_score"] = fusion_r["score"]
+        result["fusion"] = fusion_r
 
     if not decision.granted:
         auth_service.register_failure(db, p.user, p.ip, "STEPUP")

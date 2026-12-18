@@ -117,7 +117,7 @@ def test_duplicate_identity_rejected(client, setup, fake_biometrics):
 
 
 def stepup(client, h, user_id, action, params, person_face, sign_it=True, otp=None, face=True, frames=None,
-           fingerprint=None, signed_fingerprint=None):
+           fingerprint=None, signed_fingerprint=None, signed_samples=None):
     ch = client.post("/api/stepup/challenge", headers=h, json={"action": action, "params": params})
     assert ch.status_code == 200, ch.text
     ch = ch.json()
@@ -129,7 +129,9 @@ def stepup(client, h, user_id, action, params, person_face, sign_it=True, otp=No
         body["fingerprint"] = fingerprint
     if sign_it:
         ws_id, priv = S["ws"]
-        samples = [f"fingerprint:{signed_fingerprint or fingerprint}"] if fingerprint is not None else frames
+        samples = list(frames) + ([f"fingerprint:{signed_fingerprint or fingerprint}"] if fingerprint is not None else [])
+        if signed_samples is not None:
+            samples = signed_samples
         msg = wscrypto.canonical_message(challenge_id=ch["challenge_id"], nonce=ch["nonce"], action=action,
                                          params_hash=ch["params_hash"], user_id=user_id, ts=ts,
                                          samples_digest=digest_samples(samples))
@@ -193,26 +195,107 @@ def test_fingerprint_alternative_replay_and_risk_policy(client, setup):
     assert r.status_code == 200 and not r.json()["granted"], r.text
     _, _, r = verify_sample(high, fingerprint_scan(8, 6), otp=fresh_otp(username))
     assert r.status_code == 200 and r.json()["granted"] and r.json()["degraded"], r.text
-    critical = ("dosing.set_setpoint", {"reagent": "chlore", "value": 1})
-    ch, _, r = verify_sample(critical, fingerprint_scan(8, -6), otp=fresh_otp(username))
-    assert not ch["fingerprint_available"] and r.json()["error"] == "fingerprint_not_allowed", r.text
+    # CRITICAL needs the face + fingerprint fusion: a fingerprint-only account cannot even start it
+    r = client.post("/api/stepup/challenge", headers=h,
+                    json={"action": "dosing.set_setpoint", "params": {"reagent": "chlore", "value": 1}})
+    assert r.status_code == 403 and r.json()["error"] == "fusion_enrolment_required", r.text
 
     deleted = client.delete(f"{root}/templates/fingerprint", headers=admin)
     assert deleted.status_code == 200 and deleted.json()["status"] == "pending_enrolment", deleted.text
 
 
+def test_multimodal_fusion_face_and_fingerprint(client, setup, fake_biometrics):
+    """Face burst + fingerprint scan in one request: the decision rests on the fused score."""
+    admin = S["admin"]
+    username, person = "cq.fusion", 5
+    created = client.post("/api/admin/users", headers=admin, json={
+        "username": username, "display_name": "Test fusion", "role": "shift_supervisor", "initial_password": PWD})
+    assert created.status_code == 201, created.text
+    uid = created.json()["id"]
+    root = f"/api/admin/users/{uid}"
+    assert client.post(f"{root}/notice", headers=admin).status_code == 200
+    r = client.post(f"{root}/enrol/face", headers=admin, json={"frames": [fakes.frame(person, 0, i) for i in range(4)]})
+    assert r.status_code == 200, r.text
+    r = client.post(f"{root}/enrol/fingerprint", headers=admin, json={"fingerprint": fingerprint_scan(12, 0)})
+    assert r.status_code == 200, r.text
+    clear_password_flag()
+    h, _ = login(client, username)
+    low = ("pump.set_speed", {"pump_id": "P2", "speed": 50})
+    high = ("alarm.set_threshold", {"name": "ph_max", "value": 8.5})
+    critical = ("dosing.set_setpoint", {"reagent": "chlore", "value": 1.2})
+
+    # nominal LOW: fused decision, single-modality factors are not granted on their own
+    ch, _, r = stepup(client, h, uid, *low, person, fingerprint=fingerprint_scan(12, 3))
+    assert ch["fusion_available"]
+    res = r.json()
+    assert r.status_code == 200 and res["granted"], r.text
+    assert "multimodal" in res["factors"] and "face" not in res["factors"] and "fingerprint" not in res["factors"]
+    assert 0 <= res["fusion"]["score"] <= 1 and res["fusion"]["match"]
+
+    # the workstation signature must cover BOTH sample types (fingerprint left out -> rejected)
+    def frames_only(ch_action):
+        return fakes.liveness_burst(person, ch_action)
+    ch = client.post("/api/stepup/challenge", headers=h, json={"action": low[0], "params": low[1]}).json()
+    frames = frames_only(ch["liveness"]["action"])
+    scan = fingerprint_scan(12, 5)
+    ts = int(time.time())
+    ws_id, priv = S["ws"]
+    msg = wscrypto.canonical_message(challenge_id=ch["challenge_id"], nonce=ch["nonce"], action=low[0],
+                                     params_hash=ch["params_hash"], user_id=uid, ts=ts,
+                                     samples_digest=digest_samples(frames))
+    r = client.post("/api/stepup/verify", headers=h, json={
+        "challenge_id": ch["challenge_id"], "nonce": ch["nonce"], "ts": ts, "frames": frames,
+        "fingerprint": scan, "workstation_id": ws_id, "signature": sign(priv, msg)})
+    assert r.status_code == 401 and r.json()["error"] == "bad_signature", r.text
+
+    # HIGH: fused score + face liveness -> full (non-degraded) HIGH
+    _, _, r = stepup(client, h, uid, *high, person, fingerprint=fingerprint_scan(12, -3))
+    res = r.json()
+    assert res["granted"] and not res["degraded"] and "multimodal_live" in res["factors"], r.text
+
+    # impostor face + the victim's genuine fingerprint: liveness identity check fails -> HIGH refused
+    _, _, r = stepup(client, h, uid, *high, 4, fingerprint=fingerprint_scan(12, 6))
+    res = r.json()
+    assert not res["granted"] and "multimodal_live" not in res["factors"], r.text
+
+    # CRITICAL: fusion accepted only with face liveness, face >= FACE_THRESHOLD and TOTP
+    enable_totp(client, h, username)
+    _, _, r = stepup(client, h, uid, *critical, person, fingerprint=fingerprint_scan(12, -6))
+    assert not r.json()["granted"] and "TOTP" in r.json()["reason"], r.text
+    ch, _, r = stepup(client, h, uid, *critical, person, fingerprint=fingerprint_scan(12, 2),
+                      otp=fresh_otp(username))
+    res = r.json()
+    assert ch["fusion_required"] and res["granted"], r.text
+    assert {"multimodal_strict_live", "otp", "device"} <= set(res["factors"]), r.text
+    # face alone (live, strict threshold, valid TOTP) is no longer enough for CRITICAL
+    _, _, r = stepup(client, h, uid, *critical, person, otp=fresh_otp(username))
+    res = r.json()
+    assert not res["granted"] and "face_strict_live" in res["factors"] and "fusion" in res["reason"], r.text
+    # fingerprint alone (no face) at CRITICAL is rejected before any scoring
+    _, _, r = stepup(client, h, uid, *critical, person, face=False, fingerprint=fingerprint_scan(12, 7),
+                     otp=fresh_otp(username))
+    assert r.status_code == 403 and r.json()["error"] == "fingerprint_not_allowed", r.text
+
+
 def test_critical_command_full_chain_and_replays(client, setup, fake_biometrics):
     h, me = login(client, "cq.youssef")
     params = {"reagent": "chlore", "value": 1.5}
-    # CRITICAL without TOTP: live genuine face alone is not enough
-    ch, body, r = stepup(client, h, me["id"], "dosing.set_setpoint", params, 1)
-    assert r.status_code == 200 and not r.json()["granted"] and "TOTP" in r.json()["reason"]
+    # CRITICAL requires the face + fingerprint fusion: no fingerprint enrolled -> no challenge
+    r = client.post("/api/stepup/challenge", headers=h, json={"action": "dosing.set_setpoint", "params": params})
+    assert r.status_code == 403 and r.json()["error"] == "fusion_enrolment_required", r.text
+    r = client.post(f"/api/admin/users/{me['id']}/enrol/fingerprint", headers=S["admin"],
+                    json={"fingerprint": fingerprint_scan(21, 0)})
+    assert r.status_code == 200, r.text
+    # CRITICAL without TOTP: live genuine face + fingerprint fusion is not enough
+    ch, body, r = stepup(client, h, me["id"], "dosing.set_setpoint", params, 1, fingerprint=fingerprint_scan(21, 3))
+    assert r.status_code == 200 and not r.json()["granted"] and "TOTP" in r.json()["reason"], r.text
     enable_totp(client, h, "cq.youssef")
-    ch, body, r = stepup(client, h, me["id"], "dosing.set_setpoint", params, 1, otp=fresh_otp("cq.youssef"))
+    ch, body, r = stepup(client, h, me["id"], "dosing.set_setpoint", params, 1, fingerprint=fingerprint_scan(21, -3),
+                         otp=fresh_otp("cq.youssef"))
     res = r.json()
     assert r.status_code == 200 and res["granted"] and not res["degraded"], res
-    assert {"face", "face_live", "face_strict_live", "otp", "device"} <= set(res["factors"])
-    assert res["face"]["threshold"] == 0.45 and ch["otp_required"]
+    assert {"multimodal", "multimodal_live", "multimodal_strict_live", "otp", "device"} <= set(res["factors"])
+    assert res["fusion"]["threshold_critical"] == 0.56 and ch["otp_required"] and ch["fusion_required"]
     # replaying the verify request (same challenge) is blocked
     assert client.post("/api/stepup/verify", headers=h, json=body).json()["error"] == "replay_detected"
     tok = {"X-StepUp-Token": res["step_up_token"], **h}

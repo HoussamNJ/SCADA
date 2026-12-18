@@ -1,0 +1,587 @@
+{
+  "protocol": {
+    "face_dataset": "LFW, identities with >= 10 photos",
+    "face_identities_usable": 158,
+    "face_fte_identities": 0,
+    "face_probe_fta": "0/1106",
+    "fp_dataset": "FVC2002 DB1-3 B + FVC2004 DB1-3 B (6 x 10 fingers x 8 impressions)",
+    "fp_fte_templates": 0,
+    "fp_probe_fta": {
+      "base": "0/420",
+      "partielle": "10/420"
+    },
+    "face_degraded_fta": {
+      "occultation (masque)": "1/1106",
+      "flou (σ=2,5)": "0/1106"
+    },
+    "virtual_subjects": 60,
+    "probes_per_subject": 7,
+    "split": "fold A = fingers 101-105 of every set (calibration), fold B = 106-110 (test)",
+    "pairings": 20,
+    "seed": 42,
+    "target_far_std": 0.001
+  },
+  "calibration": {
+    "face_lo": 0.1029,
+    "face_hi": 0.7421,
+    "fp_lo": 2.0,
+    "fp_hi": 28.5,
+    "w_face": 0.55,
+    "threshold": 0.2733,
+    "threshold_critical": 0.56,
+    "face_floor": 0.31,
+    "alt_thresholds": {
+      "sum": 0.2502,
+      "max": 0.4687,
+      "min": 0.1509
+    },
+    "weight_sweep": [
+      {
+        "w": 0.0,
+        "eer": 0.12536945812807884,
+        "frr_at_far": 0.2571428571428571
+      },
+      {
+        "w": 0.05,
+        "eer": 0.07536945812807884,
+        "frr_at_far": 0.20476190476190476
+      },
+      {
+        "w": 0.1,
+        "eer": 0.01428571428571426,
+        "frr_at_far": 0.12380952380952381
+      },
+      {
+        "w": 0.15,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.014285714285714285
+      },
+      {
+        "w": 0.2,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.25,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.3,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.35,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.4,
+        "eer": 0.008620689655172393,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.45,
+        "eer": 0.005336617405582897,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.5,
+        "eer": 0.005008210180623982,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.55,
+        "eer": 0.004761904761904754,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.6,
+        "eer": 0.004761904761904754,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.65,
+        "eer": 0.004761904761904754,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.7,
+        "eer": 0.004761904761904754,
+        "frr_at_far": 0.009523809523809525
+      },
+      {
+        "w": 0.75,
+        "eer": 0.004761904761904754,
+        "frr_at_far": 0.014285714285714285
+      },
+      {
+        "w": 0.8,
+        "eer": 0.00525451559934321,
+        "frr_at_far": 0.014285714285714285
+      },
+      {
+        "w": 0.85,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.014285714285714285
+      },
+      {
+        "w": 0.9,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.014285714285714285
+      },
+      {
+        "w": 0.95,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.014285714285714285
+      },
+      {
+        "w": 1.0,
+        "eer": 0.009523809523809507,
+        "frr_at_far": 0.014285714285714285
+      }
+    ]
+  },
+  "test": [
+    {
+      "method": "Visage seul (seuil 0,40)",
+      "kind": "unimodal",
+      "far": 0.0006568144499178982,
+      "frr": 0.004761904761904762,
+      "false_accepts": 4,
+      "false_rejects": 1,
+      "far_upper95": 0.0015024050230501582,
+      "spoof_accepts": 4,
+      "spoof_far": 0.0006568144499178982,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.004597701149425268
+    },
+    {
+      "method": "Empreinte seule (seuil 15)",
+      "kind": "unimodal",
+      "far": 0.0,
+      "frr": 0.43333333333333335,
+      "false_accepts": 0,
+      "false_rejects": 91,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 3451,
+      "spoof_far": 0.5666666666666667,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.14293924466338262
+    },
+    {
+      "method": "Fusion pondérée (w=0.55) sans plancher",
+      "kind": "score",
+      "far": 0.00016420361247947455,
+      "frr": 0.004761904761904762,
+      "false_accepts": 1,
+      "false_rejects": 1,
+      "far_upper95": 0.000778720296911118,
+      "spoof_accepts": 3260,
+      "spoof_far": 0.535303776683087,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.003940886699507382
+    },
+    {
+      "method": "Fusion pondérée + plancher visage 0.31 (LOW/HIGH)",
+      "kind": "score",
+      "far": 0.00016420361247947455,
+      "frr": 0.004761904761904762,
+      "false_accepts": 1,
+      "false_rejects": 1,
+      "far_upper95": 0.000778720296911118,
+      "spoof_accepts": 27,
+      "spoof_far": 0.004433497536945813,
+      "genuine": 210,
+      "impostor": 6090
+    },
+    {
+      "method": "Fusion pondérée, seuil critique 0.56 + visage >= 0,40",
+      "kind": "score",
+      "far": 0.0,
+      "frr": 0.18571428571428572,
+      "false_accepts": 0,
+      "false_rejects": 39,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 2,
+      "spoof_far": 0.0003284072249589491,
+      "genuine": 210,
+      "impostor": 6090
+    },
+    {
+      "method": "Fusion somme simple (w=0,5)",
+      "kind": "score",
+      "far": 0.00016420361247947455,
+      "frr": 0.004761904761904762,
+      "false_accepts": 1,
+      "false_rejects": 1,
+      "far_upper95": 0.000778720296911118,
+      "spoof_accepts": 3481,
+      "spoof_far": 0.5715927750410509,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.003940886699507382
+    },
+    {
+      "method": "Fusion règle max",
+      "kind": "score",
+      "far": 0.0006568144499178982,
+      "frr": 0.004761904761904762,
+      "false_accepts": 4,
+      "false_rejects": 1,
+      "far_upper95": 0.0015024050230501582,
+      "spoof_accepts": 3453,
+      "spoof_far": 0.5669950738916256,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.004597701149425268
+    },
+    {
+      "method": "Fusion règle min",
+      "kind": "score",
+      "far": 0.0,
+      "frr": 0.3047619047619048,
+      "false_accepts": 0,
+      "false_rejects": 64,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 546,
+      "spoof_far": 0.0896551724137931,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.11395730706075533
+    },
+    {
+      "method": "Décision ET (visage ET empreinte)",
+      "kind": "decision",
+      "far": 0.0,
+      "frr": 0.43333333333333335,
+      "false_accepts": 0,
+      "false_rejects": 91,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 2,
+      "spoof_far": 0.0003284072249589491,
+      "genuine": 210,
+      "impostor": 6090
+    },
+    {
+      "method": "Décision OU (visage OU empreinte)",
+      "kind": "decision",
+      "far": 0.0006568144499178982,
+      "frr": 0.004761904761904762,
+      "false_accepts": 4,
+      "false_rejects": 1,
+      "far_upper95": 0.0015024050230501582,
+      "spoof_accepts": 3453,
+      "spoof_far": 0.5669950738916256,
+      "genuine": 210,
+      "impostor": 6090
+    }
+  ],
+  "swapped_split_test": [
+    {
+      "method": "Visage seul (seuil 0,40)",
+      "kind": "unimodal",
+      "far": 0.0009852216748768472,
+      "frr": 0.014285714285714285,
+      "false_accepts": 6,
+      "false_rejects": 3,
+      "far_upper95": 0.0019436314897509081,
+      "spoof_accepts": 6,
+      "spoof_far": 0.0009852216748768472,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.009523809523809507
+    },
+    {
+      "method": "Empreinte seule (seuil 15)",
+      "kind": "unimodal",
+      "far": 0.0,
+      "frr": 0.3904761904761905,
+      "false_accepts": 0,
+      "false_rejects": 82,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 3712,
+      "spoof_far": 0.6095238095238096,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.12536945812807884
+    },
+    {
+      "method": "Fusion pondérée (w=0.45) sans plancher",
+      "kind": "score",
+      "far": 0.001477832512315271,
+      "frr": 0.009523809523809525,
+      "false_accepts": 9,
+      "false_rejects": 2,
+      "far_upper95": 0.00257743363429458,
+      "spoof_accepts": 4176,
+      "spoof_far": 0.6857142857142857,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.009195402298850592
+    },
+    {
+      "method": "Fusion pondérée + plancher visage 0.31 (LOW/HIGH)",
+      "kind": "score",
+      "far": 0.001477832512315271,
+      "frr": 0.014285714285714285,
+      "false_accepts": 9,
+      "false_rejects": 3,
+      "far_upper95": 0.00257743363429458,
+      "spoof_accepts": 58,
+      "spoof_far": 0.009523809523809525,
+      "genuine": 210,
+      "impostor": 6090
+    },
+    {
+      "method": "Fusion pondérée, seuil critique 0.56 + visage >= 0,40",
+      "kind": "score",
+      "far": 0.0,
+      "frr": 0.2904761904761905,
+      "false_accepts": 0,
+      "false_rejects": 61,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 3,
+      "spoof_far": 0.0004926108374384236,
+      "genuine": 210,
+      "impostor": 6090
+    },
+    {
+      "method": "Fusion somme simple (w=0,5)",
+      "kind": "score",
+      "far": 0.0013136288998357964,
+      "frr": 0.009523809523809525,
+      "false_accepts": 8,
+      "false_rejects": 2,
+      "far_upper95": 0.002368969520923304,
+      "spoof_accepts": 4023,
+      "spoof_far": 0.6605911330049261,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.005829228243021354
+    },
+    {
+      "method": "Fusion règle max",
+      "kind": "score",
+      "far": 0.0013136288998357964,
+      "frr": 0.009523809523809525,
+      "false_accepts": 8,
+      "false_rejects": 2,
+      "far_upper95": 0.002368969520923304,
+      "spoof_accepts": 4003,
+      "spoof_far": 0.6573070607553366,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.004761904761904754
+    },
+    {
+      "method": "Fusion règle min",
+      "kind": "score",
+      "far": 0.0013136288998357964,
+      "frr": 0.22857142857142856,
+      "false_accepts": 8,
+      "false_rejects": 48,
+      "far_upper95": 0.002368969520923304,
+      "spoof_accepts": 636,
+      "spoof_far": 0.10443349753694581,
+      "genuine": 210,
+      "impostor": 6090,
+      "eer": 0.10155993431855498
+    },
+    {
+      "method": "Décision ET (visage ET empreinte)",
+      "kind": "decision",
+      "far": 0.0,
+      "frr": 0.3952380952380952,
+      "false_accepts": 0,
+      "false_rejects": 83,
+      "far_upper95": 0.0004917890934205693,
+      "spoof_accepts": 3,
+      "spoof_far": 0.0004926108374384236,
+      "genuine": 210,
+      "impostor": 6090
+    },
+    {
+      "method": "Décision OU (visage OU empreinte)",
+      "kind": "decision",
+      "far": 0.0009852216748768472,
+      "frr": 0.009523809523809525,
+      "false_accepts": 6,
+      "false_rejects": 2,
+      "far_upper95": 0.0019436314897509081,
+      "spoof_accepts": 3715,
+      "spoof_far": 0.6100164203612479,
+      "genuine": 210,
+      "impostor": 6090
+    }
+  ],
+  "swapped_split_calibration": {
+    "w_face": 0.45,
+    "threshold": 0.216,
+    "face_floor": 0.31,
+    "threshold_critical": 0.56,
+    "face_lo": 0.10650785267353058,
+    "face_hi": 0.7499637603759766,
+    "fp_lo": 2.0,
+    "fp_hi": 21.5
+  },
+  "robustness": {
+    "nominal": {
+      "face": {
+        "frr": 0.004761904761904762,
+        "far": 0.0006568144499178982,
+        "false_rejects": 1,
+        "false_accepts": 4,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fp": {
+        "frr": 0.43333333333333335,
+        "far": 0.0,
+        "false_rejects": 91,
+        "false_accepts": 0,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fusion": {
+        "frr": 0.004761904761904762,
+        "far": 0.00016420361247947455,
+        "false_rejects": 1,
+        "false_accepts": 1,
+        "genuine": 210,
+        "impostor": 6090
+      }
+    },
+    "visage : occultation (masque)": {
+      "face": {
+        "frr": 0.01904761904761905,
+        "far": 0.00016420361247947455,
+        "false_rejects": 4,
+        "false_accepts": 1,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fp": {
+        "frr": 0.43333333333333335,
+        "far": 0.0,
+        "false_rejects": 91,
+        "false_accepts": 0,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fusion": {
+        "frr": 0.01904761904761905,
+        "far": 0.0,
+        "false_rejects": 4,
+        "false_accepts": 0,
+        "genuine": 210,
+        "impostor": 6090
+      }
+    },
+    "visage : flou (σ=2,5)": {
+      "face": {
+        "frr": 0.023809523809523808,
+        "far": 0.0004926108374384236,
+        "false_rejects": 5,
+        "false_accepts": 3,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fp": {
+        "frr": 0.43333333333333335,
+        "far": 0.0,
+        "false_rejects": 91,
+        "false_accepts": 0,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fusion": {
+        "frr": 0.004761904761904762,
+        "far": 0.0004926108374384236,
+        "false_rejects": 1,
+        "false_accepts": 3,
+        "genuine": 210,
+        "impostor": 6090
+      }
+    },
+    "empreinte partielle (55 %)": {
+      "face": {
+        "frr": 0.004761904761904762,
+        "far": 0.0006568144499178982,
+        "false_rejects": 1,
+        "false_accepts": 4,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fp": {
+        "frr": 0.6476190476190476,
+        "far": 0.0,
+        "false_rejects": 136,
+        "false_accepts": 0,
+        "genuine": 210,
+        "impostor": 6090
+      },
+      "fusion": {
+        "frr": 0.0380952380952381,
+        "far": 0.0003284072249589491,
+        "false_rejects": 8,
+        "false_accepts": 2,
+        "genuine": 210,
+        "impostor": 6090
+      }
+    }
+  },
+  "fp_within_sensor_check": {
+    "impostor_same_set": 840,
+    "false_accepts_same_set": 0,
+    "max_impostor_fp_same_set": 6.0,
+    "max_impostor_fp_cross_set": 6.0
+  },
+  "pairings_eer": {
+    "face": {
+      "mean": 0.003731527093596053,
+      "std": 0.002767996981806063,
+      "min": 0.0,
+      "max": 0.009523809523809507
+    },
+    "fp": {
+      "mean": 0.14293924466338262,
+      "std": 0.0,
+      "min": 0.14293924466338262,
+      "max": 0.14293924466338262
+    },
+    "fusion": {
+      "mean": 0.001642036124794744,
+      "std": 0.0022100488667764085,
+      "min": 0.0,
+      "max": 0.004761904761904754
+    },
+    "fusion_frr": {
+      "mean": 0.003809523809523809,
+      "std": 0.0038685897164933147,
+      "min": 0.0,
+      "max": 0.014285714285714285
+    },
+    "fusion_far": {
+      "mean": 0.0015270935960591133,
+      "std": 0.0014154884761684939,
+      "min": 0.00016420361247947455,
+      "max": 0.005747126436781609
+    }
+  },
+  "figures": [
+    "fusion_fp_distributions.png",
+    "fusion_scatter.png",
+    "fusion_det.png",
+    "fusion_weight.png",
+    "fusion_thresholds.png",
+    "fusion_comparison.png",
+    "fusion_robustness.png",
+    "fusion_pairings.png"
+  ],
+  "runtime_s": 107.0
+}

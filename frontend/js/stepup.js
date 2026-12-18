@@ -19,9 +19,12 @@ const StepUp = {
         state.method = ui.degraded.checked ? "totp" : (ui.biometricMethod.value || "face");
         ui.degradedBox.classList.toggle("hidden", !ui.degraded.checked);
         ui.methodChoice.classList.toggle("hidden", ui.degraded.checked);
-        ui.faceSec.classList.toggle("hidden", state.method !== "face");
-        ui.fingerprintSec.classList.toggle("hidden", state.method !== "fingerprint");
-        if (state.method !== "face") {
+        const usesFace = state.method === "face" || state.method === "fusion";
+        const usesPrint = state.method === "fingerprint" || state.method === "fusion";
+        ui.faceSec.classList.toggle("hidden", !usesFace);
+        ui.fingerprintSec.classList.toggle("hidden", !usesPrint);
+        if (ui.fingerprintOtpBox) ui.fingerprintOtpBox.classList.toggle("hidden", state.method !== "fingerprint");
+        if (!usesFace) {
           Media.stopCamera();
           state.frames = [];
           ui.thumbs.replaceChildren();
@@ -64,13 +67,15 @@ const StepUp = {
       // ---- submit -----------------------------------------------------------
       ui.submit.addEventListener("click", async () => {
         const method = state.method;
-        const frames = method === "face" ? state.frames : [];
-        const file = method === "fingerprint" ? ui.fingerprintFile.files[0] : null;
+        const usesFace = method === "face" || method === "fusion";
+        const usesPrint = method === "fingerprint" || method === "fusion";
+        const frames = usesFace ? state.frames : [];
+        const file = usesPrint ? ui.fingerprintFile.files[0] : null;
         const otpInput = ch.otp_required ? ui.otpCrit : method === "totp" ? ui.otp :
           method === "fingerprint" && ch.level === "HIGH" ? ui.fingerprintOtp : null;
         const otp = otpInput?.value.trim() || null;
-        if (method === "face" && frames.length === 0) return toast("Capturez d'abord le visage.", "warn");
-        if (method === "fingerprint" && !file) return toast("Choisissez un scan d'empreinte.", "warn");
+        if (usesFace && frames.length === 0) return toast("Capturez d'abord le visage.", "warn");
+        if (usesPrint && !file) return toast("Choisissez un scan d'empreinte.", "warn");
         if (ch.otp_required && !otp) return toast("Commande critique : saisissez votre code TOTP.", "warn");
         if (otpInput && !otp) return toast("Saisissez votre code TOTP.", "warn");
         let fingerprint;
@@ -85,7 +90,8 @@ const StepUp = {
           const body = { challenge_id: ch.challenge_id, nonce: ch.nonce, ts, frames, fingerprint, otp };
           const ws = await Workstation.info();
           if (ws) {
-            const digest = await samplesDigest(fingerprint ? [`fingerprint:${fingerprint}`] : frames);
+            // the signature covers every sample sent: face frames, then the fingerprint scan
+            const digest = await samplesDigest(fingerprint ? [...frames, `fingerprint:${fingerprint}`] : frames);
             const msg = ["SCADA-BIOAUTH-v1", ch.challenge_id, ch.nonce, ch.action, ch.params_hash, String(user.id), String(ts), digest].join("|");
             const s = await Workstation.sign(msg);
             body.workstation_id = s.id; body.signature = s.signature;
@@ -123,17 +129,19 @@ const StepUp = {
     ui.otp = el("input", { inputmode: "numeric", maxlength: "6", placeholder: "Code TOTP à 6 chiffres" });
     ui.otpCrit = el("input", { inputmode: "numeric", maxlength: "6", placeholder: "Code TOTP à 6 chiffres", autocomplete: "one-time-code" });
     ui.biometricMethod = el("select", {},
-      ch.face_available || !ch.fingerprint_available ? el("option", { value: "face" }, "Visage") : null,
+      !ch.fusion_required && (ch.face_available || !ch.fingerprint_available) ? el("option", { value: "face" }, "Visage") : null,
+      ch.fusion_available ? el("option", { value: "fusion" }, "Visage + empreinte (fusion des scores)") : null,
       ch.fingerprint_available ? el("option", { value: "fingerprint" }, "Empreinte digitale") : null);
     ui.methodChoice = el("label", { class: "stack" }, "Méthode biométrique", ui.biometricMethod);
     ui.fingerprintFile = Media.fingerprintInput();
     ui.fingerprintOtp = el("input", { inputmode: "numeric", maxlength: "6", placeholder: "Code à 6 chiffres",
       autocomplete: "one-time-code" });
+    ui.fingerprintOtpBox = ch.level === "HIGH" ? (ch.otp_available ? el("label", {}, "Code TOTP (mode dégradé)", ui.fingerprintOtp)
+      : el("div", { class: "alert warn small" }, "Activez le TOTP dans « Mes données » pour utiliser l’empreinte seule en HIGH.")) : null;
     ui.fingerprintSec = el("div", { class: "stack hidden" },
       el("h3", {}, "Empreinte digitale"),
       el("label", {}, "Nouvelle capture (PNG ou BMP)", ui.fingerprintFile),
-      ch.level === "HIGH" ? (ch.otp_available ? el("label", {}, "Code TOTP (mode dégradé)", ui.fingerprintOtp)
-        : el("div", { class: "alert warn small" }, "Activez le TOTP dans « Mes données » pour utiliser l’empreinte en HIGH.")) : null);
+      ui.fingerprintOtpBox);
     ui.submit = el("button", { class: "primary" }, "Signer et vérifier");
     ui.cancel = el("button", {}, "Annuler");
     ui.result = el("div", { class: "stack" });
@@ -151,7 +159,9 @@ const StepUp = {
       el("div", { class: "small muted" }, "Défi aléatoire : ", el("b", {}, ch.liveness.instruction)));
     ui.otpSec = ch.otp_required ? el("div", { class: "stack" },
       el("h3", {}, "2 · Code TOTP (facteur de possession)"),
-      el("div", { class: "small muted" }, "Commande critique : le visage vivant ET un code TOTP sont exigés. Pas de mode dégradé."),
+      el("div", { class: "small muted" }, ch.fusion_required
+        ? "Commande critique : fusion visage vivant + empreinte digitale ET code TOTP exigés. Pas de mode dégradé."
+        : "Commande critique : le visage vivant ET un code TOTP sont exigés. Pas de mode dégradé."),
       ch.otp_available ? ui.otpCrit : el("div", { class: "alert err small" }, "Aucun TOTP enrôlé : activez-le dans « Mes données » avant toute commande critique.")) : null;
 
     ui.root = el("div", { class: "modal" }, el("div", { class: "box stack" },
@@ -162,9 +172,9 @@ const StepUp = {
       ch.otp_required ? null : el("div", { class: "row small" }, ui.degraded, el("label", { for: "deg" },
         ch.level === "LOW" ? "Utiliser le TOTP à la place du visage" : "Mode dégradé : visage indisponible (TOTP)")),
       ch.otp_required ? null : ui.degradedBox,
-      ch.fingerprint_available ? ui.methodChoice : null,
+      ch.fingerprint_available || ch.fusion_available ? ui.methodChoice : null,
       el("div", { class: ch.otp_required ? "grid g2" : "stack" }, ui.faceSec, ui.otpSec),
-      ch.fingerprint_available ? ui.fingerprintSec : null,
+      ch.fingerprint_available || ch.fusion_available ? ui.fingerprintSec : null,
       el("div", { class: "row" }, ui.submit, ui.cancel),
       ui.result));
     $("#modal-root").append(ui.root);
@@ -196,7 +206,13 @@ const StepUp = {
     }
     if (r.fingerprint) {
       card.append(el("div", { class: "small" },
-        `Empreinte digitale · ${r.fingerprint.matches} points appariés (minimum ${r.fingerprint.minimum}).`));
+        `Empreinte digitale · ${r.fingerprint.matches} points appariés` +
+        (r.fusion ? "." : ` (minimum ${r.fingerprint.minimum}).`)));
+    }
+    if (r.fusion) {
+      const thr = r.level === "CRITICAL" ? r.fusion.threshold_critical : r.fusion.threshold;
+      card.append(bar("Fusion visage + empreinte", r.fusion.score, thr, r.fusion.score >= thr ? " ✔" : " ✘"));
+      card.append(el("div", { class: "muted" }, `Score fusionné = somme pondérée des scores normalisés (visage ${r.fusion.face_score}, empreinte ${r.fusion.fingerprint_matches} points) · seuil ${thr}`));
     }
     if (r.factors && r.factors.length) card.append(el("div", { class: "muted" }, "Facteurs validés : ", el("span", { class: "mono" }, r.factors.join(", "))));
     (r.warnings || []).forEach(w => card.append(el("div", { class: "alert warn" }, w)));

@@ -47,6 +47,23 @@ class Settings(BaseSettings):
     ENROL_CONSISTENCY_FACE: float = 0.45
     MULTI_FRAME_TOP_K: int = 3              # multi-instance fusion: mean of the k best frontal frames
 
+    # ---- Multimodal score fusion (face + fingerprint) - calibrated by scripts/evaluate_fusion.py --
+    # Fitted on the calibration fold only (LFW x FVC2002/2004 chimeric subjects, fingers 101-105),
+    # measured on the held-out test fold: see docs/evaluation/FUSION_RESULTATS.md.
+    # Robust min-max bounds: impostor median -> 0, genuine median -> 1 (clipped).
+    FUSION_FACE_LO: float = 0.103
+    FUSION_FACE_HI: float = 0.742
+    FUSION_FP_LO: float = 2.0
+    FUSION_FP_HI: float = 28.5
+    FUSION_W_FACE: float = 0.55               # minimises FRR at FAR <= 0.1 % on calibration
+    FUSION_THRESHOLD: float = 0.273           # LOW / HIGH: FAR <= 0.1 % on calibration
+    FUSION_FACE_FLOOR: float = 0.31           # LOW / HIGH: face must weakly agree (face FAR ~1 %),
+                                              # so a fake fingerprint + any face does not pass
+    CRITICAL_REQUIRES_FUSION: bool = True     # CRITICAL: face + fingerprint fusion is MANDATORY
+                                              # (face alone is refused); False restores face-only
+    FUSION_THRESHOLD_CRITICAL: float = 0.56   # CRITICAL: > max(w, 1-w), neither modality alone
+                                              # suffices; face must also reach FACE_THRESHOLD
+
     # ---- Face quality / liveness ----------------------------------------------
     FACE_MIN_SIZE_PX: int = 80
     FACE_MIN_SHARPNESS: float = 25.0

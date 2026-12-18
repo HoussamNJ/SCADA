@@ -8,6 +8,8 @@ python scripts/evaluate.py --lfw <LFW>
 
 Le script produit `results.json`, `scores.npz` et les figures de ce dossier, en environ 1 minute sur CPU (graine aléatoire 42).
 
+Ce document porte sur le **visage**. L'empreinte digitale et la **fusion multimodale visage + empreinte** sont évaluées dans [FUSION_RESULTATS.md](FUSION_RESULTATS.md) (`scripts/evaluate_fusion.py`, LFW × FVC2002/2004).
+
 ## 1. Protocole biométrique (inspiré de l'ISO/IEC 19795-1)
 
 | | Visage |
@@ -112,7 +114,7 @@ Les erreurs ne sont **pas réparties uniformément**. Quelques sujets concentren
 
 ## 7. Tests de sécurité
 
-### 7.1 Tests automatisés (`pytest -q` : 33 réussis)
+### 7.1 Tests automatisés (`pytest -q` : 45 réussis)
 
 | Test | Attaque / exigence vérifiée | Résultat |
 |---|---|---|
@@ -129,7 +131,10 @@ Les erreurs ne sont **pas réparties uniformément**. Quelques sujets concentren
 | `test_initial_password_must_be_changed` | mot de passe initial | actions privilégiées bloquées |
 | `test_audit_chain_detects_tampering` | modification d'une ligne du journal | rupture détectée à la ligne exacte |
 | `test_vault_encrypts_and_detects_tampering` / `test_aead_roundtrip_and_owner_binding` | gabarit en clair ? altération ? déplacement vers une autre identité ? | chiffré ; tag GCM invalide |
-| `test_policy_matrix` (14 cas) | politique adaptative, dont « jamais de CRITICAL avec TOTP seul » et « jamais de CRITICAL sans TOTP » | conforme |
+| `test_multimodal_fusion_face_and_fingerprint` | fusion visage + empreinte : LOW accordé par `multimodal` seul (pas de facteurs `face`/`fingerprint` séparés) ; signature couvrant les images mais pas l'empreinte ; HIGH avec vivacité ; **visage d'un imposteur + empreinte authentique** ; CRITICAL sans TOTP | conforme ; signature incomplète 401 ; imposteur et CRITICAL sans TOTP refusés |
+| `test_fingerprint_alternative_replay_and_risk_policy` | empreinte seule : enrôlement après la note d'information, signature du poste manquante, LOW accordé, rejeu du même scan, HIGH sans TOTP, HIGH en mode dégradé avec TOTP | 401 ; rejeu 409 ; HIGH sans TOTP refusé ; HIGH + TOTP accordé et marqué `degraded` |
+| `test_fusion_rule_normalises_and_weights`, `test_calibrated_fusion_needs_both_modalities_at_critical` | règle de fusion (bornes, poids, monotonie) ; seuil CRITICAL calibré > max(w, 1 − w) : aucune modalité seule ne suffit | conforme |
+| `test_policy_matrix` (21 cas) | politique adaptative, dont « jamais de CRITICAL avec TOTP seul » et « jamais de CRITICAL sans TOTP » | conforme |
 | `test_otp_required_only_for_critical`, `test_samples_digest_binds_order_and_content` | exigence TOTP par niveau ; l'empreinte signée dépend de l'ordre et du contenu des images | conforme |
 | `test_liveness` | photo (aucune rotation), mauvaise direction, images dupliquées, séries désordonnées (pas de retour, rotation avant la face, deux sens, deux excursions, rotation sur une seule image) | refusés |
 | `test_security_headers` | CSP, X-Frame-Options | présents |

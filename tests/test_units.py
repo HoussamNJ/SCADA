@@ -75,13 +75,51 @@ def test_audit_chain_detects_tampering():
     (Level.CRITICAL, {"pwd", "device", "face", "face_live"}, False, False),           # no OTP, not strict
     (Level.CRITICAL, {"pwd", "device", "face", "face_live", "otp"}, False, False),    # below strict threshold
     (Level.CRITICAL, {"pwd", "device", "face", "face_live", "face_strict_live"}, False, False),  # OTP missing
-    (Level.CRITICAL, {"pwd", "device", "face", "face_live", "face_strict_live", "otp"}, True, False),
+    (Level.CRITICAL, {"pwd", "device", "face", "face_live", "face_strict_live", "otp"}, False, False),  # fusion mandatory
     (Level.CRITICAL, {"pwd", "device", "otp"}, False, False),          # never OTP alone
     (Level.CRITICAL, {"pwd", "face_strict_live", "otp"}, False, False),  # no workstation
+    # multimodal score fusion (face + fingerprint)
+    (Level.LOW, {"pwd", "device", "multimodal"}, True, False),
+    (Level.HIGH, {"pwd", "device", "multimodal"}, False, False),       # face liveness missing
+    (Level.HIGH, {"pwd", "device", "multimodal", "multimodal_live"}, True, False),
+    (Level.CRITICAL, {"pwd", "device", "multimodal", "multimodal_live", "otp"}, False, False),  # not strict
+    (Level.CRITICAL, {"pwd", "device", "multimodal_strict_live"}, False, False),               # OTP missing
+    (Level.CRITICAL, {"pwd", "device", "multimodal_strict_live", "otp"}, True, False),
+    (Level.CRITICAL, {"pwd", "multimodal_strict_live", "otp"}, False, False),                  # no workstation
 ])
 def test_policy_matrix(level, factors, granted, degraded):
     d = policy.evaluate(level, factors)
     assert (d.granted, d.degraded) == (granted, degraded), d.reason
+
+
+def test_critical_fusion_requirement_is_configurable(monkeypatch):
+    from app.config import settings
+    strict_face = {"pwd", "device", "face", "face_live", "face_strict_live", "otp"}
+    d = policy.evaluate(Level.CRITICAL, strict_face)
+    assert not d.granted and "fusion" in d.reason
+    monkeypatch.setattr(settings, "CRITICAL_REQUIRES_FUSION", False)       # face-only strict path
+    assert policy.evaluate(Level.CRITICAL, strict_face).granted
+    assert not policy.evaluate(Level.CRITICAL, {"pwd", "device", "otp"}).granted
+
+
+def test_fusion_rule_normalises_and_weights():
+    from app.biometrics.fusion import FusionParams, fuse, minmax
+    p = FusionParams(face_lo=0.0, face_hi=0.8, fp_lo=0.0, fp_hi=40.0, w_face=0.6)
+    assert minmax(-1, 0, 1) == 0.0 and minmax(5, 0, 1) == 1.0
+    assert fuse(0.8, 40, p) == 1.0 and fuse(0.0, 0, p) == 0.0
+    assert abs(fuse(0.4, 0, p) - 0.3) < 1e-9 and abs(fuse(0.0, 20, p) - 0.2) < 1e-9
+    assert fuse(0.6, 30, p) > fuse(0.5, 30, p) and fuse(0.6, 30, p) > fuse(0.6, 20, p)   # monotone
+
+
+def test_calibrated_fusion_needs_both_modalities_at_critical():
+    from app.biometrics.fusion import fuse
+    from app.config import settings as s
+    # CRITICAL threshold above max(w, 1-w): a perfect score on ONE modality never suffices
+    assert s.FUSION_THRESHOLD_CRITICAL > max(s.FUSION_W_FACE, 1 - s.FUSION_W_FACE)
+    assert fuse(1.0, 0, None) < s.FUSION_THRESHOLD_CRITICAL
+    assert fuse(-1.0, 10_000, None) < s.FUSION_THRESHOLD_CRITICAL
+    # LOW/HIGH: a perfect (fake) fingerprint reaches the fused threshold, hence the face floor
+    assert s.FUSION_FACE_FLOOR < s.FACE_THRESHOLD and s.FUSION_THRESHOLD < s.FUSION_THRESHOLD_CRITICAL
 
 
 def test_otp_required_only_for_critical():
