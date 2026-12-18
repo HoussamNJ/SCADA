@@ -6,11 +6,11 @@
 
 | Exigence | Contrôle implémenté | Preuve |
 |---|---|---|
-| ≥ 2 modalités, pertinence et limites justifiées | **écart assumé, validé avec l'encadrant** : visage seul (SFace). La voix a été implémentée en v1 puis retirée (clonage vocal temps réel, FRR 39 % en bruit industriel). La compensation passe par la fusion multi-instance, le seuil renforcé et le TOTP obligatoire en CRITICAL | `app/biometrics/face.py` ; [03 §1](03-pipeline-biometrique.md) ; archive v1 multimodale |
+| ≥ 2 modalités, pertinence et limites justifiées | **visage** (SFace, modalité principale, vivacité) + **empreinte digitale** (RootSIFT + RANSAC). La voix, implémentée en v1, a été retirée avec l'accord de l'encadrant (clonage vocal temps réel, FRR 39 % en bruit industriel) | `app/biometrics/face.py`, `fingerprint.py` ; [03 §1](03-pipeline-biometrique.md) |
 | Enrôlement, extraction, vérification 1:1, décision | API d'enrôlement et de step-up | `enrolment_service.py`, `stepup_service.py` ; `test_enrolment_requires_notice_then_activates` |
 | 1:N facultatif, contrôlé, justifié | 1:N **limité à l'anti-doublon à l'enrôlement** | `_duplicate_check` ; `test_duplicate_identity_rejected` |
-| Calcul de scores et décision | cosinus, fusion top-3, politique par niveau | `stepup_service._face`, `decision/policy.py` ; `test_policy_matrix` |
-| Fusion et évaluation de son apport | **fusion multi-instance** au niveau des scores (moyenne des 3 meilleures images) comparée à 1 image, à la moyenne de 2 et de 3, et au max | [évaluation §3](evaluation/RESULTATS.md) |
+| Calcul de scores et décision | cosinus (visage), correspondances validées (empreinte), score fusionné, politique par niveau | `stepup_service`, `biometrics/fusion.py`, `decision/policy.py` ; `test_policy_matrix` |
+| Fusion et évaluation de son apport | **fusion multimodale visage + empreinte** au niveau des scores (min-max + somme pondérée calibrée, plancher visage), comparée au visage seul, à l'empreinte seule et aux règles somme, max, min, ET, OU, avec séparation calibration / test ; **fusion multi-instance** (top-3) pour le visage | [fusion](evaluation/FUSION_RESULTATS.md) ; [évaluation §3](evaluation/RESULTATS.md) ; `test_multimodal_fusion_face_and_fingerprint` |
 | Cycle de vie des références (enrôlement, consultation autorisée, mise à jour, révocation, suppression) | endpoints admin ; consultation limitée aux **métadonnées** | `routers/admin.py`, `lifecycle_service.py` ; `test_revocation_destroys_templates` |
 | Authentification cryptographique complémentaire | clé ECDSA P-256 non exportable par poste, signature du défi et des échantillons | `security/workstation.py`, `frontend/js/workstation.js` ; `test_tampered_samples_break_signature` |
 | RBAC | 4 rôles, permissions, séparation des tâches | `security/rbac.py`, `api/deps.py` ; `test_rbac` |
@@ -26,8 +26,8 @@
 | Minimisation, pseudonymisation | vecteur moyen unique, `subject_id` UUID, rôles non biométriques | `storage/models.py`, `vault.py` |
 | Loi 09-08, CNDP, RGPD | cf. §2 | note d'information `GET /api/privacy/notice` |
 | Architecture modulaire, REST, séparation biométrie / sécurité / stockage / décision | monolithe structuré FastAPI | [02](02-architecture.md) |
-| Métriques FAR, FRR, EER, analyse des seuils, biais, robustesse | `scripts/evaluate.py` ; biais démographique non mesurable sur LFW (limite documentée), dispersion par sujet mesurée | [évaluation](evaluation/RESULTATS.md) |
-| Git, tests, CI recommandée | dépôt Git, 33 tests pytest | `tests/`, `.github/workflows/ci.yml` |
+| Métriques FAR, FRR, EER, analyse des seuils, biais, robustesse | `scripts/evaluate.py` (visage, LFW) et `scripts/evaluate_fusion.py` (empreinte FVC2002/2004 et fusion) ; biais démographique non mesurable sur LFW (limite documentée), dispersion par sujet mesurée | [évaluation](evaluation/RESULTATS.md), [fusion](evaluation/FUSION_RESULTATS.md) |
+| Git, tests, CI recommandée | dépôt Git, 45 tests pytest | `tests/`, `.github/workflows/ci.yml` |
 
 ### 1.2 Conditions de la CNDP (délibération 478-2013) et du dossier de cadrage
 
@@ -62,10 +62,11 @@
 ## 3. Synthèse d'audit
 
 **Points forts**
-- Chaîne de confiance complète et **testée automatiquement** : 33 tests, dont les scénarios d'attaque (rejeu, injection, imposteur, photo statique, TOTP volé ou réutilisé, accès distant, élévation de privilèges, falsification du journal).
+- Chaîne de confiance complète et **testée automatiquement** : 45 tests, dont les scénarios d'attaque (rejeu, injection, imposteur, photo statique, TOTP volé ou réutilisé, accès distant, élévation de privilèges, falsification du journal).
 - Données biométriques jamais conservées brutes ; gabarits chiffrés, liés à leur titulaire et pseudonymisés.
 - Imputabilité : chaque commande exécutée est journalisée avec la personne, les facteurs, les scores, le poste, les paramètres avant et après, le tout dans un journal chaîné vérifiable.
-- Performances mesurées sur un jeu public. L'apport de la fusion multi-instance est démontré (EER de 0,33 % à 0 %), ainsi que le piège de la règle « max ».
+- Performances mesurées sur des jeux publics. L'apport de la fusion multi-instance est démontré (EER de 0,33 % à 0 %), ainsi que le piège de la règle « max ».
+- Fusion visage + empreinte calibrée sur un pli et mesurée sur l'autre. Sur le pli de test : FAR de 0,066 % à 0,016 % par rapport au visage seul, à FRR égal (0,48 %). EER moyen de 0,37 % à 0,16 % sur 20 appariements. Le risque d'usurpation par fausse empreinte est mesuré (53,5 % sans plancher) et corrigé par le plancher visage (0,44 %).
 
 **Écarts / risques résiduels**
 

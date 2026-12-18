@@ -19,11 +19,11 @@ Le système lie chaque commande critique à **une personne précise, présente e
 | Niveau | Exemples de commandes | Exigence |
 |---|---|---|
 | **READ** | consulter le tableau de bord, exporter l'historique | mot de passe |
-| **LOW** | vitesse d'une pompe (plage sûre) | mot de passe + poste + visage ≥ 0,40, empreinte digitale ou TOTP |
-| **HIGH** | seuils d'alarme qualité | mot de passe + poste + visage **avec vivacité**. En mode dégradé journalisé, TOTP seul ou empreinte digitale + TOTP |
-| **CRITICAL** | dosage chimique, désinfection, bypass, distribution, capteurs | mot de passe + poste + visage **vivant au seuil renforcé ≥ 0,45** + **code TOTP** ; aucun mode dégradé |
+| **LOW** | vitesse d'une pompe (plage sûre) | mot de passe + poste + visage ≥ 0,40, **fusion visage + empreinte**, empreinte digitale ou TOTP |
+| **HIGH** | seuils d'alarme qualité | mot de passe + poste + visage **avec vivacité**, seul ou **fusionné avec l'empreinte**. En mode dégradé journalisé, TOTP seul ou empreinte digitale + TOTP |
+| **CRITICAL** | dosage chimique, désinfection, bypass, distribution, capteurs | mot de passe + poste + **fusion visage + empreinte obligatoire** (score fusionné ≥ 0,56, visage vivant ≥ 0,40) + **code TOTP** ; aucun mode dégradé |
 
-> La première version combinait visage et voix. Après échange avec l'encadrant, la reconnaissance vocale a été retirée. Le parcours facial repose sur la **fusion multi-instance** et la **vivacité**, avec un **seuil renforcé** et un TOTP obligatoire en CRITICAL. Le détail est dans [docs/03-pipeline-biometrique.md §1](docs/03-pipeline-biometrique.md).
+> La première version combinait visage et voix. Après échange avec l'encadrant, la reconnaissance vocale a été retirée. Le système est multimodal **visage + empreinte digitale**, avec une **fusion au niveau des scores** calibrée et évaluée ([docs/evaluation/FUSION_RESULTATS.md](docs/evaluation/FUSION_RESULTATS.md)). Le visage reste la modalité principale (vivacité, fusion multi-instance, seuil renforcé), et le TOTP est obligatoire en CRITICAL. Le détail est dans [docs/03-pipeline-biometrique.md](docs/03-pipeline-biometrique.md).
 
 ---
 
@@ -31,6 +31,7 @@ Le système lie chaque commande critique à **une personne précise, présente e
 
 - **Biométrie faciale** : YuNet (détection, 5 points) + SFace (vecteur 128-d), **vérification 1:1** uniquement. Le 1:N ne sert qu'au contrôle anti-doublon à l'enrôlement.
 - **Empreinte digitale** par import d'un scan PNG ou BMP, avec descripteurs RootSIFT et validation géométrique des correspondances. Le serveur conserve le gabarit chiffré et refuse pendant 24 h un fichier déjà utilisé. La vérification de vivacité est propre au parcours facial.
+- **Fusion multimodale visage + empreinte** (`app/biometrics/fusion.py`) : normalisation min-max, puis somme pondérée calibrée (w visage = 0,55). Un plancher visage empêche une fausse empreinte de passer avec n'importe quel visage, et le seuil CRITICAL exige les deux modalités. Sur le pli de test (LFW × FVC2002/2004) : FAR de 0,066 % (visage seul) à 0,016 % à FRR égal (0,48 %) ; EER moyen de 0,37 % à 0,16 % sur 20 appariements.
 - **Fusion multi-instance au niveau des scores** : chaque défi capture une rafale de 10 images. Le score retenu est la **moyenne des 3 meilleures images de face**. Sur LFW, l'EER passe de 0,33 % (une image) à 0 %. Prendre la meilleure image seule triplerait au contraire le FAR (voir [l'évaluation](docs/evaluation/RESULTATS.md)).
 - **Détection de vivacité active** : le serveur tire au hasard une rotation de tête (gauche ou droite). Le serveur vérifie ensuite la trajectoire du lacet, que les images sont toutes distinctes et que la même identité est présente sur toute la rafale.
 - **Authentification cryptographique complémentaire** : chaque poste de contrôle possède une clé **ECDSA P-256 non exportable** (WebCrypto). Elle signe le défi, les paramètres de la commande et l'empreinte SHA-256 des images. Un attaquant distant muni d'identifiants volés ne peut donc pas commander l'usine (scénario Oldsmar).
@@ -101,16 +102,18 @@ python scripts/seed_demo.py      # cq.youssef (chef de quart), op.amina (opérat
 1. **`secadmin`** → *Identités & enrôlement*.
    - Cliquez *Enregistrer ce navigateur* pour en faire le poste de contrôle `HMI-SALLE-01`. La clé privée est générée dans le navigateur et ne peut pas être exportée.
    - Cliquez *Enrôler* sur `cq.youssef`. Remettez la note d'information (09-08), puis capturez 5 vues de face. Le compte passe à « Actif ».
+   - Importez aussi un scan d'empreinte de `cq.youssef` (*Empreinte digitale*) : la fusion visage + empreinte est **obligatoire** pour les commandes CRITICAL. Sans empreinte, le défi CRITICAL est refusé (`fusion_enrolment_required`).
    - Côté serveur, seul un gabarit chiffré est conservé, jamais d'image.
 2. **`cq.youssef`** (chef de quart) → *Mes données* → *Authentificateur TOTP* → *Configurer*. Scannez le QR avec une application d'authentification, puis confirmez. C'est obligatoire pour les commandes CRITICAL.
 3. **`cq.youssef`** → *Supervision SCADA* :
    - *Régler la vitesse d'une pompe* (**LOW**) : le visage suffit.
    - *Modifier un seuil d'alarme* (**HIGH**) : visage avec défi de rotation (gauche ou droite, tirée au hasard).
-   - *Modifier la consigne de dosage* (**CRITICAL**) : défi visage + code TOTP. Le score (moyenne des 3 meilleures images) s'affiche face au seuil renforcé de 0,45, le défi est signé par le poste, puis la commande est exécutée.
+   - *Modifier la consigne de dosage* (**CRITICAL**) : méthode « Visage + empreinte » imposée, défi visage + nouveau scan d'empreinte + code TOTP. Le score fusionné s'affiche face au seuil de 0,56, le défi est signé par le poste, puis la commande est exécutée.
 4. **Attaques à montrer** :
    - photo imprimée ou visage immobile → *vivacité refusée* ;
    - autre personne → score sous le seuil, refus, puis verrouillage après 5 échecs ;
    - visage correct mais sans TOTP sur une commande CRITICAL → refus ;
+   - visage seul (sans empreinte) sur une commande CRITICAL → refus : la fusion est obligatoire ;
    - même mot de passe depuis un autre navigateur, non enregistré comme poste → *« la requête ne provient pas d'un poste de contrôle enregistré »* ;
    - `op.amina` (opératrice) tente une commande CRITICAL → refusée par le RBAC.
 5. **Mode dégradé** (HIGH) : cochez *Mode dégradé : visage indisponible* et saisissez le TOTP. La décision est accordée et marquée « dégradée » dans l'audit. Ce mode n'existe pas en CRITICAL.
@@ -129,11 +132,12 @@ Dans **Supervision SCADA**, ouvre une commande LOW ou HIGH et choisis **Empreint
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q                                   # 33 tests : chaîne de confiance complète (rejeu, usurpation, photo, RBAC…)
-python scripts/evaluate.py --lfw <dossier LFW>   # FAR/FRR/EER, seuils, fusion multi-instance, robustesse
+pytest -q                                   # 45 tests : chaîne de confiance complète (rejeu, usurpation, photo, RBAC, fusion…)
+python scripts/evaluate.py --lfw <dossier LFW>   # visage : FAR/FRR/EER, seuils, fusion multi-instance, robustesse
+python scripts/evaluate_fusion.py --lfw <dossier LFW> --fvc <dossier des zip FVC>   # empreinte + fusion multimodale
 ```
 
-Les résultats sont détaillés dans [docs/evaluation/RESULTATS.md](docs/evaluation/RESULTATS.md).
+Les résultats sont détaillés dans [docs/evaluation/RESULTATS.md](docs/evaluation/RESULTATS.md) (visage) et [docs/evaluation/FUSION_RESULTATS.md](docs/evaluation/FUSION_RESULTATS.md) (empreinte et fusion). Les zip FVC attendus sont `fvc2002_DB1_B.zip` … `fvc2004_DB3_B.zip`.
 
 ## 7. Documentation (base du rapport final)
 
@@ -141,9 +145,10 @@ Les résultats sont détaillés dans [docs/evaluation/RESULTATS.md](docs/evaluat
 |---|---|
 | [01 — Cas d'usage](docs/01-cas-usage.md) | contexte, acteurs, scénarios normaux/dégradés, niveaux de sensibilité, justification de la biométrie, cycle de vie, données et conservation |
 | [02 — Architecture et chaîne de confiance](docs/02-architecture.md) | composants, flux, séquence step-up, identités, cryptographie et PKI |
-| [03 — Pipeline biométrique](docs/03-pipeline-biometrique.md) | choix de la modalité, acquisition, prétraitement, extraction, comparaison, fusion multi-instance, décision |
+| [03 — Pipeline biométrique](docs/03-pipeline-biometrique.md) | choix des modalités, acquisition, prétraitement, extraction, comparaison, fusion multi-instance et multimodale, décision |
 | [04 — Sécurité et vie privée](docs/04-securite-vie-privee.md) | menaces (STRIDE + attaques biométriques), contre-mesures, Privacy by Design, AIPD simplifiée |
 | [Évaluation](docs/evaluation/RESULTATS.md) | protocole, FAR/FRR/EER, seuils, fusion, robustesse, dispersion, tests de sécurité |
+| [Évaluation de la fusion](docs/evaluation/FUSION_RESULTATS.md) | empreinte seule, fusion visage + empreinte, comparaison des règles, usurpation, robustesse, graphiques |
 | [05 — Conformité et audit](docs/05-conformite-audit.md) | matrice exigences → contrôles → preuves, cadre légal et normatif, risques résiduels |
 | [06 — Limites et perspectives](docs/06-limites-perspectives.md) | limites et améliorations avant un déploiement réel |
 

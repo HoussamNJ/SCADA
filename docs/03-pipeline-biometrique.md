@@ -1,10 +1,10 @@
 # 03 — Pipeline biométrique
 
-## 1. Modalité retenue : le visage seul
+## 1. Modalités retenues : le visage, complété par l'empreinte digitale et leur fusion
 
 ### 1.1 Comparaison des modalités envisagées
 
-| | **Visage (retenu)** | Voix (retirée) | Empreinte (non retenue) |
+| | **Visage (modalité principale)** | Voix (retirée) | **Empreinte (complément, fusion)** |
 |---|---|---|---|
 | Capteur | webcam du poste | micro du poste | lecteur dédié |
 | Pertinence | sans contact, rapide, compatible avec le casque et les gants ; matériel déjà présent | compatible avec les gants et le masque | très discriminante |
@@ -85,6 +85,39 @@ Avec une seule modalité, la fusion se fait **entre plusieurs instances** de cet
 
 La règle top-k est un compromis entre robustesse (écarter les images floues ou tournées) et sécurité (ne pas laisser une seule image décider).
 
+## 4 bis. Fusion multimodale visage + empreinte (niveau des scores)
+
+Quand l'opérateur choisit « Visage + empreinte (fusion des scores) », le poste envoie dans la même requête la rafale du défi de vivacité et un scan d'empreinte. La signature ECDSA du poste couvre les deux : images et empreinte (`digest_samples`).
+
+1. **Scores bruts.**
+   - Visage : score top-3 de la rafale (§4), un cosinus.
+   - Empreinte : nombre de correspondances RootSIFT validées par RANSAC.
+
+   Les deux échelles n'ont rien en commun.
+2. **Normalisation min-max robuste** avec écrêtage dans [0, 1] (`app/biometrics/fusion.py`). La médiane des imposteurs donne 0 et la médiane des authentiques donne 1 :
+   - visage : 0,103 → 0,742 ;
+   - empreinte : 2 → 28,5 correspondances.
+3. **Somme pondérée** : `S = 0,55 · norm(visage) + 0,45 · norm(empreinte)`.
+4. **Décision.**
+   - LOW / HIGH : `S ≥ 0,273` **et** score visage ≥ 0,31 (plancher). En HIGH, il faut en plus la vivacité.
+   - CRITICAL : `S ≥ 0,56` **et** visage ≥ 0,40 **et** vivacité. Le TOTP reste obligatoire. **En CRITICAL, la fusion est obligatoire** (`CRITICAL_REQUIRES_FUSION = True`) : le visage seul est refusé, et un compte sans empreinte enrôlée ne peut pas ouvrir de défi CRITICAL.
+
+Tous ces paramètres sont **calibrés** par `scripts/evaluate_fusion.py`. La calibration se fait sur un pli (doigts 101 à 105 de FVC2002/2004, associés à des identités LFW) et la mesure sur l'autre pli. Les résultats sont détaillés dans [l'évaluation de la fusion](evaluation/FUSION_RESULTATS.md). Résumé sur le pli de test :
+
+| Méthode | FAR (zéro effort) | FRR | Fausse empreinte + visage de l'imposteur |
+|---|---|---|---|
+| Visage seul (0,40) | 0,066 % | 0,48 % | 0,07 % |
+| Empreinte seule (15) | 0 % | 43,3 % | 56,7 % |
+| Fusion sans plancher | 0,016 % | 0,48 % | **53,5 %** |
+| **Fusion + plancher (LOW / HIGH)** | **0,016 %** | **0,48 %** | **0,44 %** |
+| **Fusion CRITICAL** | 0 % | 18,6 % | 0,03 % |
+
+**Pourquoi un plancher visage ?** Avec une somme, une empreinte parfaite vaut à elle seule 0,45 et dépasse le seuil de 0,273. Sans plancher, une fausse empreinte de la victime présentée avec n'importe quel visage serait acceptée. Le visage est la seule modalité protégée par la vivacité : il doit donc au moins faiblement concorder (seuil à FAR ≈ 1 % sur la calibration).
+
+**Pourquoi 0,56 en CRITICAL ?** Ce seuil est supérieur à max(w, 1 − w). Aucune modalité seule, même avec un score parfait, ne peut l'atteindre : les deux doivent contribuer.
+
+Quand la fusion est utilisée, les facteurs individuels `face` et `fingerprint` ne sont **pas** accordés. La fusion **remplace** les décisions unimodales au lieu d'ouvrir une seconde voie d'accès.
+
 ## 5. Décision (`app/decision/policy.py`)
 
 Le service de step-up traduit le résultat biométrique en **facteurs** :
@@ -96,15 +129,19 @@ Le service de step-up traduit le résultat biométrique en **facteurs** :
 | `face` | score fusionné ≥ 0,40 |
 | `face_live` | `face` + vivacité réussie |
 | `face_strict_live` | score fusionné ≥ 0,45 + vivacité réussie |
+| `fingerprint` | empreinte seule (sans visage) : correspondances ≥ 15 |
+| `multimodal` | fusion : S ≥ 0,273 et visage ≥ 0,31 |
+| `multimodal_live` | `multimodal` + vivacité réussie |
+| `multimodal_strict_live` | S ≥ 0,56, visage ≥ 0,40 et vivacité réussie |
 | `otp` | code TOTP valide et jamais utilisé |
 
 La politique combine ces facteurs selon le niveau de la commande :
 
 | Niveau | Accordé si | Mode dégradé |
 |---|---|---|
-| LOW | `pwd` + `device` + (`face` **ou** `otp`) | — (le TOTP est une alternative normale) |
-| HIGH | `pwd` + `device` + `face_live` | `pwd` + `device` + `otp`, marqué `degraded` |
-| CRITICAL | `pwd` + `device` + `face_strict_live` + `otp` | **aucun** : l'imputabilité exige le visage |
+| LOW | `pwd` + `device` + (`face` **ou** `multimodal` **ou** `fingerprint` **ou** `otp`) | — (le TOTP est une alternative normale) |
+| HIGH | `pwd` + `device` + (`face_live` **ou** `multimodal_live`) | `pwd` + `device` + `otp` (avec ou sans empreinte), marqué `degraded` |
+| CRITICAL | `pwd` + `device` + `multimodal_strict_live` + `otp` (fusion obligatoire ; `face_strict_live` seul ne suffit plus) | **aucun** : l'imputabilité exige le visage et l'empreinte |
 
 ## 6. Seuils de fonctionnement
 
@@ -113,6 +150,11 @@ La politique combine ces facteurs selon le niveau de la commande :
 | `FACE_THRESHOLD` | 0,40 | FAR ≈ 0,04 % et FRR ≈ 0,5 % (1 image) ; FRR 0 % avec la fusion top-3, sur LFW (150 identités) |
 | `FACE_THRESHOLD_CRITICAL` | 0,45 | FAR ≈ 0,01 % ; FRR 1,15 % (1 image), 0 % (top-3) ; complété par le TOTP |
 | `MULTI_FRAME_TOP_K` | 3 | meilleure séparation mesurée parmi les règles testées |
+| `FUSION_W_FACE` | 0,55 | FRR minimal à FAR ≤ 0,1 % sur le pli de calibration ([fusion](evaluation/FUSION_RESULTATS.md)) |
+| `FUSION_THRESHOLD` | 0,273 | FAR ≤ 0,1 % sur la calibration ; test : FAR 0,016 %, FRR 0,48 % |
+| `FUSION_FACE_FLOOR` | 0,31 | visage à FAR ≈ 1 % ; ramène l'acceptation d'une fausse empreinte de 53,5 % à 0,44 % |
+| `FUSION_THRESHOLD_CRITICAL` | 0,56 | > max(w, 1 − w) : les deux modalités doivent contribuer ; test : FAR 0 / 6 090, FRR 18,6 % |
+| `MIN_MATCHES` (empreinte) | 15 | aucun imposteur FVC au-delà de 6 correspondances ; FRR 43 % sur FVC, d'où l'usage de l'empreinte surtout en fusion |
 | `FACE_DUPLICATE_THRESHOLD` (1:N) | 0,55 | au-dessus du score imposteur maximal observé (0,49), pour éviter les faux doublons sur une population de N personnes |
 | `ENROL_CONSISTENCY_FACE` | 0,45 | rejette un enrôlement incohérent (deux personnes, vues ratées) |
 | `LIVENESS_YAW_TURN` / `LIVENESS_YAW_FRONTAL` | 0,17 / 0,10 | rotation franche mais confortable (environ 15 à 20°) |

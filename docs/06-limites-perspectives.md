@@ -3,7 +3,10 @@
 ## 1. Limites
 
 ### Techniques
-- **Une seule modalité biométrique** : la voix a été retirée (clonage vocal). Le système dépend donc entièrement du visage pour l'imputabilité. Le TOTP en CRITICAL compense la sécurité, mais pas la disponibilité : en CRITICAL, un opérateur dont le visage est inutilisable ne peut pas agir.
+- **Le visage reste indispensable** : la voix a été retirée (clonage vocal). L'empreinte complète le visage en fusion, mais ne le remplace pas en CRITICAL. Le TOTP en CRITICAL compense la sécurité, pas la disponibilité : en CRITICAL, un opérateur dont le visage est inutilisable ne peut pas agir.
+- **Empreinte faible seule** : sur FVC2002/2004, l'appariement RootSIFT + RANSAC a un EER de 14,3 % et un FRR de 43 % à son seuil de 15 correspondances. Il est utile en fusion (gain mesuré), pas comme modalité autonome. Un algorithme à minuties (ISO/IEC 19794-2) et un capteur unique de qualité l'amélioreraient.
+- **Pas de vivacité sur l'empreinte** : une fausse empreinte n'est arrêtée que par le plancher visage (LOW / HIGH, 0,44 % d'acceptation mesurée dans le cas défavorable) et par le seuil CRITICAL. Le capteur devrait intégrer un PAD (ISO/IEC 30107-3).
+- **Fusion évaluée sur sujets chimériques** (visage LFW × doigt FVC) : l'indépendance des modalités est supposée. Avec 6 090 imposteurs par pli, le FAR est mesuré à environ 5 × 10⁻⁴ près, et la transposition des seuils d'un pli à l'autre est imparfaite (FAR de 0,148 % sur le découpage inverse).
 - **Vivacité** : le défi actif (rotation de la tête) arrête la photo, l'écran fixe et la vidéo rejouée dans la mauvaise direction. Il ne garantit pas la résistance au masque 3D, ni au deepfake vidéo injecté par caméra virtuelle sur un poste compromis.
 - **Estimation du lacet** à partir de 5 points : robuste pour ±30°, elle reste sensible à un mauvais cadrage. Le sens dépend d'une capture non mise en miroir (paramètre `LIVENESS_INVERT_YAW` en cas de pilote atypique).
 - **Évaluation sur données publiques** : LFW (photos de presse, sans masque réel). Les dégradations (masque, flou, sous-exposition) sont **simulées**. Les sondes LFW sont indépendantes, contrairement aux images d'une rafale : le gain de la fusion multi-instance est surestimé.
@@ -33,7 +36,8 @@
 | 1 | Clé maître dans un **HSM / KMS**, rotation des clés, sauvegarde chiffrée hors site |
 | 1 | **PAD passif** (texture, profondeur, caméra IR) et évaluation **ISO/IEC 30107-3** (APCER/BPCER) |
 | 1 | Campagne d'évaluation interne sur le matériel réel du site, puis recalibrage des seuils, avec mesure des biais par groupe (et sur un jeu équilibré de type RFW/BFW) |
-| 1 | Position de la CNDP sur le moratoire de la reconnaissance faciale ; si nécessaire, **seconde modalité de repli** : empreinte en *match-on-card* (lecteur sur le poste, gabarit sur la carte de l'opérateur) |
+| 1 | Position de la CNDP sur le moratoire de la reconnaissance faciale ; si nécessaire, l'empreinte (déjà fusionnée) en *match-on-card* (lecteur sur le poste, gabarit sur la carte de l'opérateur) |
+| 1 | Évaluer la fusion sur une **vraie base multimodale** (mêmes personnes, capteur du site) et recalibrer `FUSION_*` ; ajouter un PAD au capteur d'empreinte |
 | 2 | ***Match-on-card*** : gabarit sur une carte à puce personnelle (recommandation CNDP), suppression de la base centrale |
 | 2 | Authentificateur de poste **attesté** (TPM / WebAuthn avec attestation) ou mTLS par certificat de poste issu de la PKI interne |
 | 2 | **Co-validation à deux personnes** pour CRITICAL (*four-eyes*), notification en temps réel au chef de quart |
